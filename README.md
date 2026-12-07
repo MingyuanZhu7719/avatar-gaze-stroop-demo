@@ -16,6 +16,7 @@ Use the [local study analyzer](docs/study-analyzer.md) to read completed VRAW/CS
 | --- | --- |
 | VIVE participant | Classroom presentation, one VIVE wand, unlimited task-specific tutorial, ten-question practice exam, Legacy A/B/C/D and Named multi-block development plans, automatic avatar control, questionnaires, and explicit local recording. |
 | Eye acquisition | Installed SRanipal native callbacks, a bounded acquisition queue independent of Unity updates, channel-validity and calibration-query evidence, and graceful completion draining. |
+| Researcher eye diagnostics | Optional pre-task live view with independent left/right/combined rays, status and arrival-rate metrics, AOI labels, a selectable 3×3 target grid and head-direction reference. Memory only; no study recording or task/network start. |
 | Fixed-target eye validation | Separate opt-in recording in controlled VIVE builds; known classroom targets, steady-head and gentle head-turn passes, software timing and descriptive accuracy/AOI summaries. |
 | Gaze analysis records | Raw native frame identity and software timestamps; admitted observations add head pose, completed-render scene geometry and exclusive task/eyes/remaining-face AOI proxies. |
 | Live WoZ | Paired participant and operator apps. The operator drives the evaluator avatar. Participants can share live head orientation and gaze so the operator sees their avatar from the evaluator's seat. Participant-local recording is optional. Physical two-PC acceptance is pending. |
@@ -41,6 +42,8 @@ Choose **Ink colour** or **Word meaning** before configuring the session. Ink co
 Tutorial and practice exam keep behavioural records but do not run or record eye tracking. After the exam is passed, the eye system prepares for formal recording. Eye persistence starts at the first formal block countdown and continues through the formal blocks, questionnaires and rests. This explicit `formal-session-v1` policy is reported as `NOT_REQUESTED_TRAINING` for training; older recordings keep their original eye-recording interpretation.
 
 For the separate accuracy check, choose **Fixed-target eye validation** before configuring a task. The [validation guide](docs/vive-gaze-validation.md) explains target timing, the recorded files and interpretation. Its completion message is not an accuracy pass.
+
+Vive-Study Participant **2.1.0** adds **Researcher eye diagnostics (3 x 3 grid)** before task setup; its matching Operator version is **2026.12.07.1**. Use **Start live check** explicitly, then return after the eye client and headset view finish closing. The [live-check instructions](docs/vive-participant-recording.md#researcher-eye-diagnostics) explain the indicators and grid. This preview keeps the existing acquisition and formal recording flow unchanged; it does not replace HTC calibration or establish eye/face accuracy.
 
 ## Build and test
 

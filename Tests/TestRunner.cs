@@ -94,6 +94,7 @@ namespace AvatarStroop.Tests
             ViveTutorialRuntimeTests.Register(suite);
             ViveTaskTriggerGateTests.Register(suite);
             ViveCsvPathPolicyTests.Register(suite);
+            ViveResearchEyeDiagnosticsTests.Register(suite);
             ViveWozPhotonSessionTests.Register(suite);
             suite.Run("Photon held-pose paired-process lifecycle",()=>Check.Equal(0,ViveLegacyWozProcessMemoryTests.Main(new[]{"Photon hold"})));
             ViveWozPhotonConfigurationTests.Register(suite);

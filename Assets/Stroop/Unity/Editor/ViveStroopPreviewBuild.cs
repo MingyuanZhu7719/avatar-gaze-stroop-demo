@@ -95,9 +95,10 @@ namespace AvatarStroop.Unity.Editor
             EditorUtility.SetDirty(view);EditorUtility.SetDirty(rig);EditorUtility.SetDirty(development);
             Require(EditorSceneManager.SaveScene(scene,ScenePath),"could not save isolated scene");
             ViveGazeValidationSceneBuild.CreateScene();
+            ViveStudyEyeDiagnosticsSceneBuild.CreateScene();
             EditorSceneManager.OpenScene(ScenePath,OpenSceneMode.Single);
             EditorBuildSettings.scenes=recordingDefines.Contains("STROOP_CONTROLLED_RECORDING_DEVELOPMENT")?
-                new[]{new EditorBuildSettingsScene(ScenePath,true),new EditorBuildSettingsScene(ViveGazeValidationSceneBuild.ScenePath,true)}:
+                new[]{new EditorBuildSettingsScene(ScenePath,true),new EditorBuildSettingsScene(ViveGazeValidationSceneBuild.ScenePath,true),new EditorBuildSettingsScene(ViveStudyEyeDiagnosticsSceneBuild.ScenePath,true)}:
                 new[]{new EditorBuildSettingsScene(ScenePath,true)};
             AssetDatabase.SaveAssets();
             File.WriteAllText(Path.Combine(Project(),"vive-classroom-configured.json"),"{\"explicit_xr_start\":true,\"explicit_eye_start\":true,\"explicit_task_configuration\":true,\"study\":false,\"input_configured\":false,\"hardware_validated\":false}\n");
@@ -332,12 +333,13 @@ namespace AvatarStroop.Unity.Editor
             Require(settings!=null&&settings.GetFeature<HTCViveControllerProfile>()!=null&&settings.GetFeature<HTCViveControllerProfile>().enabled&&
                 (settings.GetFeature<OculusTouchControllerProfile>()==null||!settings.GetFeature<OculusTouchControllerProfile>().enabled),"wrong isolated controller profile");
             ViveGazeValidationSceneBuild.Validate();
+            ViveStudyEyeDiagnosticsSceneBuild.Validate();
             var scene=EditorSceneManager.OpenScene(ScenePath,OpenSceneMode.Single);Validate(scene);
             PlayerSettings.productName=participant?"Avatar Stroop - Participant Study":woz?"Avatar Stroop - LEGACY WOZ PARTICIPANT-LOCAL RECORDING TEST":legacy?"Avatar Stroop - LEGACY + NAMED LOCAL RECORDING TEST":controlled?"Avatar Stroop - CONTROLLED LOCAL RECORDING TEST":"Avatar Stroop - VIVE CLASSROOM VIEW ONLY";
             if(participant)PlayerSettings.bundleVersion=SessionConfiguration.ParticipantBuildVersion;
             else if(woz)PlayerSettings.bundleVersion="2026.11.26.5";
             string executable=Path.Combine(output,"UnityPlayer/AvatarStroopViveEyePlayer.exe");Directory.CreateDirectory(Path.GetDirectoryName(executable));
-            var result=BuildPipeline.BuildPlayer(new BuildPlayerOptions{scenes=controlled?new[]{ScenePath,ViveGazeValidationSceneBuild.ScenePath}:new[]{ScenePath},locationPathName=executable,
+            var result=BuildPipeline.BuildPlayer(new BuildPlayerOptions{scenes=controlled?new[]{ScenePath,ViveGazeValidationSceneBuild.ScenePath,ViveStudyEyeDiagnosticsSceneBuild.ScenePath}:new[]{ScenePath},locationPathName=executable,
                 target=BuildTarget.StandaloneWindows64,options=controlled?BuildOptions.Development:BuildOptions.None,
                 extraScriptingDefines=recordingDefines});
             Require(result.summary.result==BuildResult.Succeeded&&File.Exists(executable),"player build failed");
@@ -349,6 +351,7 @@ namespace AvatarStroop.Unity.Editor
         {
             string project=Project();ReadRecordingBuildDefines(project);string output=Output(project);
             ViveGazeValidationSceneBuild.RenderFixture(output);
+            ViveStudyEyeDiagnosticsSceneBuild.RenderFixture(output);
             var scene=EditorSceneManager.OpenScene(ScenePath,OpenSceneMode.Single);Validate(scene);
             var view=scene.GetRootGameObjects().SelectMany(x=>x.GetComponentsInChildren<WorldSpaceExperimentView>(true)).Single();
             view.SetViveUnconfiguredPreview("Synthetic Editor render. No XR or eye capture started.");

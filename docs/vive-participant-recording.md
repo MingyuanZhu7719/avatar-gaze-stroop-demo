@@ -11,6 +11,18 @@ Participant eye tracking loss does not stop answers or the task. The recorder ma
 
 Photon may retain the last received operator pose for up to 300 ms. Display observations beyond 150 ms are recorded and reported in `woz_pose_holds.csv`; a fresh pose ends the hold. Beyond 300 ms the task stops, as it also does if the separate task lease or authority becomes invalid. This policy applies to the forward avatar shown to the participant. It does not extend manual LAN timing, extend the reverse participant-avatar display, or create participant eye samples. Both PCs need matching packages.
 
+## Researcher eye diagnostics
+
+Participant **2.1.0** includes this optional local check; the matching Operator version is **2026.12.07.1**. The page reuses the installed HTC acquisition path and previews gaze in memory. It does not save eye samples or research CSV, start an experiment, or connect a WoZ peer. Participant allocation, formal recording and eye-loss handling remain unchanged.
+
+1. Open the outer participant launcher. Before configuring a task, choose **Researcher eye diagnostics (3 x 3 grid)**, then explicitly select **Start live check**. Wear the Vive and close the SteamVR dashboard.
+2. Inspect the desktop classroom preview: left-eye rays are cyan, right-eye rays magenta and combined rays green. The panel reports validity masks/reasons, frame age, HTC runtime/calibration reports, received acquisition count/rate and each ray's AOI. Missing, stale or currently unusable rays disappear; head-forward is never substituted.
+3. Enable **Show 3 x 3 target grid** and select a numbered target. Ask the wearer to look at its yellow ring. A green outer outline marks the target actually hit by the current combined ray, independently of the selected target; no hit leaves all outlines hidden.
+4. Use **Set current head direction as reference** to observe head-turn deviation while following targets. This is an orientation reference, not head restraint or eye calibration.
+5. Select **Return to participant task setup**. The page stops acquisition, drains queued samples without saving them, and releases its eye client and headset view before returning. If cleanup cannot be confirmed, close and restart the application before another check or task.
+
+The displayed rate is unique native acquisitions received per host-clock interval, not render FPS or measured sensor exposure frequency. AOI hits and SDK `ReportedReady` are diagnostic observations, not an accuracy pass. The grid provides no automatic acceptance score and does not replace HTC calibration or the separate [recorded fixed-target check](vive-gaze-validation.md). Fine eye/face accuracy remains on [TODO](TODO.md).
+
 ## Allocation
 
 The four Williams orders are ABDC, BCAD, CDBA and DACB. Within each consecutive enrollment group (P001–P004, P005–P008, and so on), each task uses all four orders. Each condition receives each of the four stimulus lists once. Across sixteen consecutive slots starting at P001 and each subsequent group of sixteen, each order is paired with all four list rotations. B's initial gaze is also balanced. A participant's code and selected task fully determine the plan, so repeating a task reproduces its allocation. Missed sessions and withdrawals can make the observed sample uneven. The researcher selects which of the three tasks to administer first.

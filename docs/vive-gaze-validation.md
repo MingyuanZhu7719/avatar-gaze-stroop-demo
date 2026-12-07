@@ -2,6 +2,8 @@
 
 This is a separate engineering check in VIVE packages built with `--controlled-recording-development`. It uses the classroom board and avatar geometry, with a static participant-facing head and eyes. It does not create a study task, record Stroop answers, or establish accuracy in every moving-avatar condition.
 
+For a memory-only live preview and manually selected 3×3 targets, use [Researcher eye diagnostics](vive-participant-recording.md#researcher-eye-diagnostics) in Vive-Study. That page saves no validation files and does not replace the recorded procedure below.
+
 ## Run
 
 1. Open the outer `AvatarStroopViveEyePreview.exe` launcher. Before configuring a task, select **Fixed-target eye validation**.

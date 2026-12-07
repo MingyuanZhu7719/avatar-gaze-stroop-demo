@@ -7,6 +7,7 @@ Use the operating guides for a current package, the development guide for source
 | Document | Use it for |
 | --- | --- |
 | [VIVE owner workflow](vive-owner-workflow.md) | Participant setup, practice, formal blocks, controller mapping and opening CSV. |
+| [Vive-Study participant and live eye check](vive-participant-recording.md) | Participant IDs/allocation, recording, and the optional memory-only 3×3 researcher diagnostics page. |
 | [Local study analyzer](study-analyzer.md) | Windows program for completed VRAW/CSV, behavioural summaries, individual ratings, eye quality and analysis rules. |
 | [Fixed-target eye validation](vive-gaze-validation.md) | Separate recorded accuracy check, target sequence, gaze/AOI summaries and limitations. |
 | [Local recording self-test](controlled-recording-self-test-guide.txt) | Recording choices, short withdrawal checks, complete-session output and storage limits. |
