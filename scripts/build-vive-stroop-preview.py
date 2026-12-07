@@ -20,6 +20,14 @@ def load(name, file):
 prepare = load("quest_prepare", "prepare-quest-preview.py")
 rehearsal = load("vive_rehearsal_build", "build-vive-eye-preview.py")
 photon = load("vive_woz_photon_sdk", "photon-sdk.py")
+PILOT_PROTOCOL = "contingency-pilot-v1"
+PILOT_MARKER = "contingency-pilot.enabled"
+
+
+def recording_options(controlled, legacy, woz, participant, pilot=False):
+    # The new package reuses all existing participant/XR/network build capabilities.
+    # This grants no runtime task, recording or networking permission.
+    return (True, True, True, True) if pilot else (controlled, legacy, woz, participant)
 
 def validate_recording_options(controlled, legacy, woz=False, participant=False):
     if participant and (not controlled or not legacy):
@@ -30,7 +38,8 @@ def validate_recording_options(controlled, legacy, woz=False, participant=False)
         raise ValueError("--legacy-raw-recording-development requires --controlled-recording-development.")
 
 
-def editor_environment(output, controlled=False, legacy=False, woz=False, participant=False):
+def editor_environment(output, controlled=False, legacy=False, woz=False, participant=False, pilot=False):
+    controlled, legacy, woz, participant = recording_options(controlled, legacy, woz, participant, pilot)
     validate_recording_options(controlled, legacy, woz, participant)
     environment = dict(os.environ, STROOP_VIVE_CLASSROOM_OUTPUT=str(output))
     # Ambient variables must never turn an ordinary/named build into a legacy build.
@@ -38,16 +47,19 @@ def editor_environment(output, controlled=False, legacy=False, woz=False, partic
     environment.pop("STROOP_VIVE_LEGACY_RAW_RECORDING_DEVELOPMENT", None)
     environment.pop("STROOP_VIVE_LEGACY_WOZ_RECORDING_DEVELOPMENT", None)
     environment.pop("STROOP_VIVE_PARTICIPANT_RECORDING", None)
+    environment.pop("STROOP_VIVE_CONTINGENCY_PILOT", None)
     if participant: environment["STROOP_VIVE_PARTICIPANT_RECORDING"] = "1"
     if controlled: environment["STROOP_VIVE_CONTROLLED_RECORDING_DEVELOPMENT"] = "1"
     if legacy: environment["STROOP_VIVE_LEGACY_RAW_RECORDING_DEVELOPMENT"] = "1"
     if woz: environment["STROOP_VIVE_LEGACY_WOZ_RECORDING_DEVELOPMENT"] = "1"
+    if pilot: environment["STROOP_VIVE_CONTINGENCY_PILOT"] = "1"
     return environment
 
 
-def recording_manifest(controlled=False, legacy=False, woz=False, participant=False):
+def recording_manifest(controlled=False, legacy=False, woz=False, participant=False, pilot=False):
+    controlled, legacy, woz, participant = recording_options(controlled, legacy, woz, participant, pilot)
     validate_recording_options(controlled, legacy, woz, participant)
-    return {"recording_default": False,
+    result = {"recording_default": False,
             "fixed_target_validation_available": controlled,
             "fixed_target_validation_default": False,
             "optional_local_eye_and_task_recording": controlled,
@@ -75,19 +87,46 @@ def recording_manifest(controlled=False, legacy=False, woz=False, participant=Fa
             "coverage_scope": ("verify completed sessions in the local raw and CSV files" if participant else
                                "controlled local self-test; real hardware and session coverage unvalidated" if controlled else
                                "local VIVE recording unavailable; no session coverage established")}
+    if pilot:
+        result.update(contingency_pilot=True, protocol=PILOT_PROTOCOL,
+                      product_name="Vive-Study - Contingency Pilot", product_version="3.0.0",
+                      default_setup="contingency_pilot", startup_marker=PILOT_MARKER,
+                      available_tasks=["InkColour", "WordMeaning", "SameDirection", "OppositeDirection", "VisualSearch"],
+                      available_conditions=["Live", "Yoked", "SustainedGaze", "NoAvatar"],
+                      recording_scope="explicit participant choices; local pilot CSV plus optional source trajectories; no legacy A/B/C/D relabeling",
+                      woz_observer_task_visibility="hidden",
+                      eye_recording_policy="formal_windows_only_no_tutorial_or_exam",
+                      protocol_frozen=False, hardware_validated=False, network_default=False,
+                      coverage_scope="pilot implementation; physical two-PC/headset acceptance and fine eye accuracy remain unverified")
+    return result
 
 
-def build_intent(source, output, controlled=False, legacy=False, woz=False, participant=False):
+def build_intent(source, output, controlled=False, legacy=False, woz=False, participant=False, pilot=False):
+    controlled, legacy, woz, participant = recording_options(controlled, legacy, woz, participant, pilot)
     validate_recording_options(controlled, legacy, woz, participant)
-    return {"source": str(source), "output": str(output),
+    result = {"source": str(source), "output": str(output),
             "purpose": ("VIVE participant recording with Automatic and optional WoZ" if participant and woz else
                         "VIVE Automatic participant recording" if participant else "VIVE development task preview"),
             "participant_recording": participant,
             "controlled_recording_development": controlled, "legacy_raw_recording_development": legacy,
             "legacy_woz_recording_development": woz}
+    if pilot:
+        result.update(contingency_pilot=True, protocol=PILOT_PROTOCOL,
+                      purpose="Vive-Study contingency pilot: Live / Yoked / sustained gaze / no avatar")
+    return result
 
 
-def start_here_text(controlled=False, legacy=False, guide="", woz=False, participant=False):
+def start_here_text(controlled=False, legacy=False, guide="", woz=False, participant=False, pilot=False):
+    if pilot:
+        return ("VIVE-STUDY - CONTINGENCY PILOT 3.0.0\n"
+                "Protocol: " + PILOT_PROTOCOL + ". This package opens the new pilot setup.\n"
+                "Choose Participant or Observer on the appropriate computer. Enter an anonymous participant ID and select the task subset.\n"
+                "Available conditions: Live WoZ, Yoked replay, sustained gaze and no avatar.\n"
+                "Available tasks: Ink colour, Word meaning, same direction, opposite direction and backpack Visual search.\n"
+                "Opening the package starts no XR view, task, network connection or recording. Explicit setup and participant choices remain required.\n"
+                "Tutorial/exam save task answers only; eye recording is limited to formal windows. Yoked requires a matching independently acquired source clip.\n"
+                "Use the complete matching package on both computers; keep UnityPlayer and its contingency-pilot.enabled marker together.\n"
+                "This is a configurable pilot implementation. Two-PC headset acceptance, fine eye accuracy and final study protocol approval remain pending.\n\n" + guide)
     scope = recording_manifest(controlled, legacy, woz, participant)["recording_scope"]
     if participant:
         heading = ("VIVE PARTICIPANT STUDY\nPackage scope: " + scope + ".\n"
@@ -142,8 +181,8 @@ def start_here_text(controlled=False, legacy=False, guide="", woz=False, partici
         "WoZ recording/export is unavailable. Existing separate local-recording packages are unchanged. No data submission is needed.\n")
 
 
-def run_editor(editor, project, output, action, controlled=False, legacy=False, woz=False, participant=False):
-    environment = editor_environment(output, controlled, legacy, woz, participant)
+def run_editor(editor, project, output, action, controlled=False, legacy=False, woz=False, participant=False, pilot=False):
+    environment = editor_environment(output, controlled, legacy, woz, participant, pilot)
     suffix = datetime.datetime.now(datetime.timezone.utc).strftime("%Y%m%dT%H%M%S%fZ")
     log = output / ("unity-vive-classroom-" + action.lower() + "-" + suffix + ".log")
     command = [str(editor), "-batchmode", "-quit", "-projectPath", str(project), "-buildTarget", "Win64",
@@ -153,6 +192,7 @@ def run_editor(editor, project, output, action, controlled=False, legacy=False, 
     result = subprocess.run(command, env=environment)
     output_text = log.read_text(encoding="utf-8", errors="replace") if log.is_file() else ""
     expected = {"Configure": "VIVE_CLASSROOM_CONFIGURED:", "BuildWindowsPreview": "VIVE_CLASSROOM_BUILD_COMPLETE:",
+                "BuildContingencyPilot": "VIVE_CONTINGENCY_PILOT_BUILD_COMPLETE:",
                 "RenderFixture": "VIVE_CLASSROOM_FIXTURE_COMPLETE:"}[action]
     if result.returncode or expected not in output_text:
         raise ValueError("Unity " + action + " failed or did not acknowledge completion; inspect " + str(log))
@@ -167,14 +207,17 @@ def main():
     parser.add_argument("--legacy-raw-recording-development", action="store_true", help="Also opt into legacy A/B/C/D raw recording capability; requires --controlled-recording-development. No recording starts automatically.")
     parser.add_argument("--legacy-woz-recording-development", action="store_true", help="Also opt into participant-local Legacy WoZ recording; requires both existing recording flags. No network or recording starts automatically.")
     parser.add_argument("--participant-recording", action="store_true", help="Build the A/B/C/D participant package with pseudonymous IDs and assigned stimulus lists. Automatic only unless --legacy-woz-recording-development is also explicit.")
+    parser.add_argument("--contingency-pilot", action="store_true", help="Build Vive-Study Contingency Pilot 3.0.0 with five tasks/four conditions; includes the existing participant and WoZ build capabilities. Does not start a task or device.")
     parser.add_argument("--render-fixture", action="store_true", help="Render a synthetic Editor image; no XR or eye capture.")
     parser.add_argument("--photon-config", type=Path, help="Private Photon config to copy beside the inner player; never printed or committed.")
     args = parser.parse_args()
     try:
+        if args.contingency_pilot:
+            args.participant_recording = args.legacy_woz_recording_development = True
         if args.participant_recording:
             args.controlled_recording_development = args.legacy_raw_recording_development = True
         validate_recording_options(args.controlled_recording_development, args.legacy_raw_recording_development, args.legacy_woz_recording_development, args.participant_recording)
-        mode_options = {k: True for k, enabled in (("woz", args.legacy_woz_recording_development), ("participant", args.participant_recording)) if enabled}
+        mode_options = {k: True for k, enabled in (("woz", args.legacy_woz_recording_development), ("participant", args.participant_recording), ("pilot", args.contingency_pilot)) if enabled}
         if sys.platform != "win32": raise ValueError("Windows is required.")
         source, project, editor, output = ROOT.resolve(), args.project.resolve(), args.editor.resolve(), args.output.resolve()
         prepare.verify_workspace_project(source, project)
@@ -208,7 +251,8 @@ def main():
         provenance.update(recording_manifest(args.controlled_recording_development, args.legacy_raw_recording_development, **mode_options))
         prepare.write_json(marker, provenance)
         run_editor(editor, project, output, "Configure", args.controlled_recording_development, args.legacy_raw_recording_development, **mode_options);prepare.verify_prepared(source, project)
-        run_editor(editor, project, output, "BuildWindowsPreview", args.controlled_recording_development, args.legacy_raw_recording_development, **mode_options);prepare.verify_prepared(source, project)
+        action = "BuildContingencyPilot" if args.contingency_pilot else "BuildWindowsPreview"
+        run_editor(editor, project, output, action, args.controlled_recording_development, args.legacy_raw_recording_development, **mode_options);prepare.verify_prepared(source, project)
         player = output / "UnityPlayer/AvatarStroopViveEyePlayer.exe"
         launcher = rehearsal.compile_launcher(editor, source, output)
         photon_package = photon.package_files(source, player.parent, args.photon_config)
@@ -217,8 +261,15 @@ def main():
             run_editor(editor, project, output, "RenderFixture", args.controlled_recording_development, args.legacy_raw_recording_development, **mode_options);prepare.verify_prepared(source, project)
         if not player.is_file() or not launcher.is_file() or list(output.rglob("SRanipal.dll")):
             raise ValueError("Missing player/launcher or unexpected vendor DLL.")
+        if args.contingency_pilot:
+            startup_marker = player.parent / PILOT_MARKER
+            if not startup_marker.is_file() or startup_marker.read_text(encoding="utf-8").strip() != PILOT_PROTOCOL:
+                raise ValueError("Contingency pilot player is missing its matching startup marker.")
         guide = ""
-        if args.participant_recording:
+        if args.contingency_pilot:
+            (output / "LocalParticipantData").mkdir(exist_ok=False)
+            guide = (source / "docs/contingency-pilot.md").read_text(encoding="utf-8")
+        elif args.participant_recording:
             (output / "LocalParticipantData").mkdir(exist_ok=False)
             guide = (source / "docs/vive-participant-recording.md").read_text(encoding="utf-8")
         elif args.controlled_recording_development:
@@ -230,7 +281,7 @@ def main():
                           photon_sdk=photon_package,
                           scene_checks=prepare.read_json(output / "vive-classroom-scene-validation.json"))
         prepare.write_json(marker, provenance)
-        print("Built VIVE development preview: " + str(launcher) + "; not headset validated.")
+        print(("Built Vive-Study Contingency Pilot 3.0.0: " if args.contingency_pilot else "Built VIVE development preview: ") + str(launcher) + "; not headset validated.")
         return 0
     except (OSError, ValueError, KeyError, subprocess.CalledProcessError) as error:
         parser.error(str(error))

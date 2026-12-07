@@ -6,6 +6,18 @@ Keep each executable with its matching `.exe.config` file when moving the analyz
 
 ## Use
 
+### Contingency pilot recordings
+
+The analyzer also detects `vive-contingency-pilot-csv-v1` recordings produced by the new Live / Yoked / SustainedGaze / NoAvatar pilot. Select their `pilot-*.csv` files with the same GUI or CLI. Analyze these separately from legacy A/B/C/D inputs; the program rejects mixed selections rather than mapping different conditions together. A successful run creates `ContingencyPilotAnalysis-*` with a report and `trials`, `blocks`, `ratings`, `eye_quality`, `replay_events`, `configuration`, `sources`, and `event_counts` tables.
+
+Each source preserves the anonymous participant ID, session identity, selected tasks, enrollment allocation, condition/list orders, configurable durations and hints, and all event fields. Search layouts and 12/24 set sizes are retained. The first readable columns provide common trial values; `fields_utf8_b64` preserves the complete original key/value payload independently of spreadsheet display escaping. `configuration.csv` exposes every recorded configuration field in ordinary columns. This is a new format, not a VRAW export or a claim of verified VRAW hash-chain admission.
+
+Only correct, positive, consistent response times from completed original recipient blocks enter the provisional primary inclusion flags. Tutorial/exam, independent source-library donors, interrupted blocks, and replacement attempts remain available in separate rows. Replacements never silently overwrite originals. Explicit Visual search timeouts count as incorrect; unfinished trials at the fixed block deadline are censored and do not count as incorrect. `blocks.csv` also displays replacement and incomplete-block descriptive values, labelled with `primary_original_only=false`; final preregistered analysis decisions are still required. The six questionnaire items are kept separate, including distinct `CannotJudge` and `NotApplicableNoAvatar` values.
+
+The eye bridge reuses the existing worker's bounded native FIFO and frame deduplication. Native acquisitions retain left/right/combined validity masks, SDK directions/origins, native frame/timestamp, runtime/calibration reports and software timing. Native rows have no invented contemporaneous head pose or historical task assignment; `drain_*` context is explicitly drain time. Render observations are stored separately. Eye records are suppressed during tutorial/exam and the worker is closed between tasks. The default pilot CSV byte budget is 2 GiB, with a bounded background queue; reaching a limit or encountering an I/O error prevents a successful completion status. An asynchronous close remains `Closing` until the worker returns. A close footer and source SHA-256 do not prove power-loss durability, complete eye coverage, or spatial accuracy.
+
+### Legacy A/B/C/D recordings
+
 1. Finish the participant session and allow recording/export cleanup to complete.
 2. Open the analyzer, select one or more completed files, and choose an output parent directory. If the Windows picker rejects a long path, paste the full path into **完整路径** and click **添加路径**; quoted paths copied from Explorer are accepted. Select **one file per session**: VRAW is preferred because its record chain can be checked. Selecting both the VRAW and its CSV would duplicate a session and is rejected.
 3. Click **开始分析**, then **打开报告**. Each successful run creates a new `StroopAnalysis-*` folder. Input files are opened read-only. Rejected, incomplete or cancelled reads do not publish a report.

@@ -16,7 +16,7 @@ namespace AvatarStroop.Unity
             return task==TaskKind.Stroop&&(phase==Phase.Tutorial||phase==Phase.Practice||phase==Phase.MainTask);
         }
         internal bool ControllerColourMappingAllowed
-        {get{return participant!=null&&ControllerColourMappingPermitted(participant.TaskKind,participant.Phase)&&!PresentationBlocked;}}
+        {get{return PilotSelected?PilotPadColours:participant!=null&&ControllerColourMappingPermitted(participant.TaskKind,participant.Phase)&&!PresentationBlocked;}}
         internal VivePreviewControllerHand ControllerVisualHand
         {get{return device==null?VivePreviewControllerHand.Automatic:device.Hand;}}
         internal bool TryGetCurrentControllerPose(out ViveStroopControllerPose pose)

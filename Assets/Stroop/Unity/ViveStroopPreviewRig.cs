@@ -542,7 +542,7 @@ namespace AvatarStroop.Unity
                 trackingOrigin.SetPositionAndRotation(Vector3.zero,Quaternion.identity);
                 cameraOffset.localPosition=Vector3.zero;cameraOffset.localRotation=Quaternion.identity;
                 previewCamera.transform.SetLocalPositionAndRotation(Vector3.zero,Quaternion.identity);
-                clock=development!=null&&development.Configured?development.SharedClock:
+                clock=development!=null&&(development.Configured||development.PilotSelected)?development.SharedClock:
                     new MonotonicClock("vive-classroom-view-"+Guid.NewGuid().ToString("N"));
                 if(clock==null)throw new InvalidOperationException("Configured task clock is unavailable.");
                 headSequence=0;
@@ -620,7 +620,7 @@ namespace AvatarStroop.Unity
                 Vector3 target=new Vector3(board.x,board.y,WorldSpaceExperimentView.CenteredParticipantReference.z);
                 if(alignment.TryApply(eligible,mode,Time.frameCount,Time.realtimeSinceStartupAsDouble,
                     trackingOrigin,cameraOffset,rawPosition,rawRotation,target))
-                {alignedMode=mode;alignedFrame=Time.frameCount;}
+                {alignedMode=mode;alignedFrame=Time.frameCount;PlacePilotOperator();}
             }
             headReady=pose&&alignment.Applied&&!referenceChanged&&mode==alignedMode&&Time.frameCount>alignedFrame&&(!capable||present);
             headReadyFrame=headReady?Time.frameCount:-1;
@@ -710,6 +710,7 @@ namespace AvatarStroop.Unity
         }
         void Update()
         {
+            if(development!=null&&development.PilotSelected){UpdatePilotRig();return;}
             if(worker!=null&&worker!=installationLoggedWorker)
             {
                 string installation=worker.InstallationDiagnostic;
@@ -1222,7 +1223,7 @@ namespace AvatarStroop.Unity
                 now-gazeObservedAt<=VivePreviewMarkerContinuity.MaximumAgeSeconds;
         }
         void HideGazeMarker(){if(gazeMarker!=null)gazeMarker.gameObject.SetActive(false);gazeObservedAt=Double.NaN;}
-        void SetStatus(string value){if(status==value)return;status=value;if(view!=null){if(development!=null&&development.PreSessionChoiceActive)development.RenderPreSessionChoice();else if(development!=null&&development.Configured)view.SetViveDevelopmentStatus(value,development.ControlsHint);else view.SetViveUnconfiguredPreview(value);}}
+        void SetStatus(string value){if(status==value)return;status=value;if(development!=null&&development.PilotSelected)return;if(view!=null){if(development!=null&&development.PreSessionChoiceActive)development.RenderPreSessionChoice();else if(development!=null&&development.Configured)view.SetViveDevelopmentStatus(value,development.ControlsHint);else view.SetViveUnconfiguredPreview(value);}}
         static bool Finite(float v){return !Single.IsNaN(v)&&!Single.IsInfinity(v);}
         static bool Finite(Vector3 v){return Finite(v.x)&&Finite(v.y)&&Finite(v.z);}
         static bool Finite(Quaternion q){return Finite(q.x)&&Finite(q.y)&&Finite(q.z)&&Finite(q.w);}

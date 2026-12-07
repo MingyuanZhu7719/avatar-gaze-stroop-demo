@@ -1,5 +1,7 @@
 # Avatar gaze and Stroop demo
 
+The new [Vive-Study contingency pilot](docs/contingency-pilot.md) provides Live, Yoked, sustained gaze and no-avatar conditions, five selectable tasks, timed blocks and a separate recording/analyzer format. Build it explicitly with `--contingency-pilot`; its protocol and hardware acceptance remain provisional. [Reuse notes](docs/legacy-code-reuse.md) document the supplied Vive projects and existing components retained.
+
 Unity development software for a VR Stroop task with automatic or live operator-controlled avatar gaze, participant-local eye tracking, and post-block ratings.
 
 The [VIVE participant package](docs/vive-participant-recording.md) links Ink colour, Word meaning and Visual search using a pseudonymous participant code. It assigns A/B/C/D orders and stimulus lists by enrollment slot and saves the assignment with each recording. A WoZ-enabled package supports Automatic or paired operator control for all three tasks and records which mode was used.

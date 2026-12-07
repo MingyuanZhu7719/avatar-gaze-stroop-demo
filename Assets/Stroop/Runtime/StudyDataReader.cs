@@ -266,7 +266,7 @@ namespace AvatarStroop.Runtime
             public override void Write(byte[] buffer,int offset,int count){throw new NotSupportedException();}
             public override void Flush(){throw new NotSupportedException();}
         }
-        sealed class CsvRows
+        internal sealed class CsvRows
         {
             const int MaximumCellChars=1048576,MaximumRowChars=4194304,MaximumColumns=1024;
             readonly TextReader text;readonly CancellationToken token;

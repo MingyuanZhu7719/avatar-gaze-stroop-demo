@@ -23,6 +23,7 @@ namespace AvatarStroop.Unity
         // focus. Actual source mutations remain in PollEasyWozPairing below.
         void Update()
         {
+            if(PilotSelected){ServicePilot();return;}
             var room=easyWozLobby;if(room==null)return;
             if(legacyWozProcess!=null&&legacyWozProcess.Terminal)DrainStoppedEasyWozPairing();
             try

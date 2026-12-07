@@ -24,7 +24,7 @@ namespace AvatarStroop.Runtime
         // extended paths are needed at filesystem boundaries: modern
         // Framework normalization alone does not opt every host into long
         // Win32 paths, and an 8.3 alias may expand back past MAX_PATH.
-        static string FileSystemPath(string fullPath)
+        internal static string FileSystemPath(string fullPath)
         {
             if(System.IO.Path.DirectorySeparatorChar!='\\'||fullPath.StartsWith(@"\\?\",StringComparison.Ordinal))return fullPath;
             return fullPath.StartsWith(@"\\",StringComparison.Ordinal)?@"\\?\UNC\"+fullPath.Substring(2):@"\\?\"+fullPath;
@@ -34,6 +34,12 @@ namespace AvatarStroop.Runtime
             if(paths==null)throw new ArgumentNullException("paths");
             var inputs=paths.Select(System.IO.Path.GetFullPath).Distinct(StringComparer.OrdinalIgnoreCase).ToArray();
             if(inputs.Length==0||inputs.Length>1000)throw new ArgumentException("Select between 1 and 1000 participant VRAW or CSV files.");
+            int pilotInputs=inputs.Count(PilotStudyAnalysisFiles.IsPilotFile);
+            if(pilotInputs>0)
+            {
+                if(pilotInputs!=inputs.Length)throw new ArgumentException("Analyze the new contingency-pilot recordings separately from legacy A/B/C/D recordings; their conditions and protocols differ.");
+                return PilotStudyAnalysisFiles.Run(inputs,outputParent,progress,token);
+            }
             var sessions=new HashSet<string>(StringComparer.Ordinal);var sources=new List<StudyAnalysisSource>();
             foreach(string path in inputs)
             {
@@ -201,7 +207,7 @@ namespace AvatarStroop.Runtime
         static string E(string value){return (value??"").Replace("&","&amp;").Replace("<","&lt;").Replace(">","&gt;").Replace("\"","&quot;").Replace("'","&#39;");}
         static string Counts(Dictionary<string,long> counts){return String.Join(";",counts.OrderBy(x=>x.Key,StringComparer.Ordinal).Select(x=>x.Key+":"+x.Value.ToString(Inv)));}
 
-        sealed class Table
+        internal sealed class Table
         {
             readonly string[] headers;readonly List<object[]> rows=new List<object[]>();
             internal Table(params string[] values){headers=values;}

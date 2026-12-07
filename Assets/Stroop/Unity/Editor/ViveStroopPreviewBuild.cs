@@ -303,11 +303,16 @@ namespace AvatarStroop.Unity.Editor
         }
         [Serializable] sealed class ControlledBuildIntent
         { public bool controlled_recording_development=false; public bool legacy_raw_recording_development=false;
-            public bool legacy_woz_recording_development=false; public bool participant_recording=false; }
+            public bool legacy_woz_recording_development=false; public bool participant_recording=false;
+            public bool contingency_pilot=false; public string protocol=null; }
         static string[] ReadRecordingBuildDefines(string project)
         {
             var intent=JsonUtility.FromJson<ControlledBuildIntent>(File.ReadAllText(Path.Combine(project,"vive-classroom-isolated-intent.json")));
             Require(intent!=null,"isolated build intent is required");
+            ViveContingencyPilotBuildRequest.Validate(Environment.GetEnvironmentVariable("STROOP_VIVE_CONTINGENCY_PILOT"),
+                intent.contingency_pilot,intent.protocol,intent.controlled_recording_development,intent.legacy_raw_recording_development,
+                intent.legacy_woz_recording_development,intent.participant_recording);
+            Require(ViveContingencyPilotBuildRequest.Protocol==PilotConfiguration.Version,"pilot build protocol must match runtime");
             return ViveRecordingBuildRequest.Defines(
                 Environment.GetEnvironmentVariable("STROOP_VIVE_CONTROLLED_RECORDING_DEVELOPMENT"),
                 Environment.GetEnvironmentVariable("STROOP_VIVE_LEGACY_RAW_RECORDING_DEVELOPMENT"),
@@ -316,10 +321,14 @@ namespace AvatarStroop.Unity.Editor
                 Environment.GetEnvironmentVariable("STROOP_VIVE_LEGACY_WOZ_RECORDING_DEVELOPMENT"),intent.legacy_woz_recording_development,
                 Environment.GetEnvironmentVariable("STROOP_VIVE_PARTICIPANT_RECORDING"),intent.participant_recording);
         }
-        public static void BuildWindowsPreview()
+        public static void BuildContingencyPilot(){BuildPlayer(true);}
+        public static void BuildWindowsPreview(){BuildPlayer(false);}
+        static void BuildPlayer(bool pilot)
         {
             string project=Project();
             var recordingDefines=ReadRecordingBuildDefines(project);
+            var intent=JsonUtility.FromJson<ControlledBuildIntent>(File.ReadAllText(Path.Combine(project,"vive-classroom-isolated-intent.json")));
+            Require(intent.contingency_pilot==pilot,"build action must match explicit pilot intent");
             bool controlled=recordingDefines.Contains("STROOP_CONTROLLED_RECORDING_DEVELOPMENT");
             bool legacy=recordingDefines.Contains("STROOP_LEGACY_RAW_RECORDING_DEVELOPMENT");
             bool woz=recordingDefines.Contains("STROOP_LEGACY_WOZ_RECORDING_DEVELOPMENT");
@@ -335,17 +344,20 @@ namespace AvatarStroop.Unity.Editor
             ViveGazeValidationSceneBuild.Validate();
             ViveStudyEyeDiagnosticsSceneBuild.Validate();
             var scene=EditorSceneManager.OpenScene(ScenePath,OpenSceneMode.Single);Validate(scene);
-            PlayerSettings.productName=participant?"Avatar Stroop - Participant Study":woz?"Avatar Stroop - LEGACY WOZ PARTICIPANT-LOCAL RECORDING TEST":legacy?"Avatar Stroop - LEGACY + NAMED LOCAL RECORDING TEST":controlled?"Avatar Stroop - CONTROLLED LOCAL RECORDING TEST":"Avatar Stroop - VIVE CLASSROOM VIEW ONLY";
-            if(participant)PlayerSettings.bundleVersion=SessionConfiguration.ParticipantBuildVersion;
+            PlayerSettings.productName=pilot?"Vive-Study - Contingency Pilot":participant?"Avatar Stroop - Participant Study":woz?"Avatar Stroop - LEGACY WOZ PARTICIPANT-LOCAL RECORDING TEST":legacy?"Avatar Stroop - LEGACY + NAMED LOCAL RECORDING TEST":controlled?"Avatar Stroop - CONTROLLED LOCAL RECORDING TEST":"Avatar Stroop - VIVE CLASSROOM VIEW ONLY";
+            if(pilot)PlayerSettings.bundleVersion="3.0.0";
+            else if(participant)PlayerSettings.bundleVersion=SessionConfiguration.ParticipantBuildVersion;
             else if(woz)PlayerSettings.bundleVersion="2026.11.26.5";
             string executable=Path.Combine(output,"UnityPlayer/AvatarStroopViveEyePlayer.exe");Directory.CreateDirectory(Path.GetDirectoryName(executable));
             var result=BuildPipeline.BuildPlayer(new BuildPlayerOptions{scenes=controlled?new[]{ScenePath,ViveGazeValidationSceneBuild.ScenePath,ViveStudyEyeDiagnosticsSceneBuild.ScenePath}:new[]{ScenePath},locationPathName=executable,
                 target=BuildTarget.StandaloneWindows64,options=controlled?BuildOptions.Development:BuildOptions.None,
                 extraScriptingDefines=recordingDefines});
             Require(result.summary.result==BuildResult.Succeeded&&File.Exists(executable),"player build failed");
+            if(pilot)File.WriteAllText(Path.Combine(Path.GetDirectoryName(executable),"contingency-pilot.enabled"),PilotConfiguration.Version+"\n");
             bool named=controlled&&!participant, unrecordedWoz=!participant, photonWoz=!participant||woz;
             File.WriteAllText(Path.Combine(output,"vive-classroom-scene-validation.json"),"{\"development_bootstrap\":true,\"automatic_task_start\":false,\"recording_default\":false,\"participant_recording\":"+(participant?"true":"false")+",\"optional_local_recording\":"+(controlled?"true":"false")+",\"legacy_raw_recording_development\":"+(legacy?"true":"false")+",\"legacy_woz_recording_development\":"+(woz?"true":"false")+",\"participant_local_woz_recording_available\":"+(woz?"true":"false")+",\"named_explicit_recording_requested\":"+(named?"true":"false")+",\"preview_configuration_records\":false,\"separate_recording_choices_required\":true,\"network_default\":false,\"unrecorded_legacy_woz_available\":"+(unrecordedWoz?"true":"false")+",\"network_recording_available\":"+(woz?"true":"false")+",\"photon_woz_available\":"+(photonWoz?"true":"false")+",\"input_configured\":false,\"hardware_validated\":false}\n");
-            Debug.Log("VIVE_CLASSROOM_BUILD_COMPLETE: "+(participant?(woz?"participant study recording with Automatic and optional WoZ":"Automatic participant study recording"):woz?"participant-local Legacy WoZ plus legacy and named explicit local recording self-tests":legacy?"legacy and named explicit opt-in local recording self-tests":controlled?"named explicit opt-in local recording self-test; legacy preview is memory-only":"unconfigured memory-only development preview")+"; no automatic capture; not headset validated.");
+            Debug.Log(pilot?"VIVE_CONTINGENCY_PILOT_BUILD_COMPLETE: Vive-Study 3.0.0; five tasks / four conditions; no automatic capture; not headset validated.":
+                "VIVE_CLASSROOM_BUILD_COMPLETE: "+(participant?(woz?"participant study recording with Automatic and optional WoZ":"Automatic participant study recording"):woz?"participant-local Legacy WoZ plus legacy and named explicit local recording self-tests":legacy?"legacy and named explicit opt-in local recording self-tests":controlled?"named explicit opt-in local recording self-test; legacy preview is memory-only":"unconfigured memory-only development preview")+"; no automatic capture; not headset validated.");
         }
         public static void RenderFixture()
         {
@@ -610,5 +622,19 @@ namespace AvatarStroop.Unity.Editor
         }
     }
     // END PURE RECORDING BUILD REQUEST
+
+    // BEGIN PURE CONTINGENCY PILOT BUILD REQUEST
+    internal static class ViveContingencyPilotBuildRequest
+    {
+        internal const string Protocol="contingency-pilot-v1";
+        internal static void Validate(string requested,bool intent,string protocol,bool controlled,bool legacy,bool woz,bool participant)
+        {
+            if(!(String.IsNullOrEmpty(requested)||requested=="1")||(requested=="1")!=intent)
+                throw new InvalidOperationException("Contingency pilot request must exactly match isolated intent.");
+            if(intent&&(!(controlled&&legacy&&woz&&participant)||protocol!=Protocol))
+                throw new InvalidOperationException("Contingency pilot requires all participant/WoZ build capabilities and matching protocol.");
+        }
+    }
+    // END PURE CONTINGENCY PILOT BUILD REQUEST
 }
 #endif

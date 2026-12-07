@@ -329,6 +329,7 @@ namespace AvatarStroop.Unity
         }
         void Awake()
         {
+            SelectPackagedPilot();
             rawSceneOwnerThread=System.Threading.Thread.CurrentThread.ManagedThreadId;
             if(view!=null){view.StimulusRendered+=OnStimulusRendered;view.ViveRawStimulusRendered+=OnViveRawStimulusRendered;view.ViveRawPanelRendered+=OnViveRawPanelRendered;view.ViveRawObservationRequired=IsViveRawObservationRequired;rawCallbackView=view;}
         }
@@ -504,6 +505,7 @@ namespace AvatarStroop.Unity
         bool IsViveRawObservationRequired(){return namedRawPump!=null;}
         public void DrawOwnerControls()
         {
+            if(DrawPilotEntry())return;
             if(Event.current!=null&&Event.current.type==EventType.Layout)ServiceSessionDirectoryPreparation();
             GUILayout.Space(8);
             if(recordingWrap==null)recordingWrap=new GUIStyle(GUI.skin.label){wordWrap=true};
@@ -1247,6 +1249,7 @@ namespace AvatarStroop.Unity
         // the real lifecycle without querying an OpenXR runtime.
         internal void PollWithFocus(bool headReady,bool xrFocused)
         {
+            if(PilotSelected){PollPilot(headReady&&xrFocused);return;}
             maskedLiveWozHoldFrame=-1;
             BeginControllerUiPoll(headReady&&xrFocused);
             ObservePreviewPracticeRequest(headReady,xrFocused);
@@ -2301,6 +2304,7 @@ namespace AvatarStroop.Unity
         }
         public void BeforeXrStop()
         {
+            if(PilotSelected){ClosePilot();return;}
             avatarChoice.Reset();
             CancelPreviewPracticeRequest("Practice request canceled because the headset view is stopping.");
             CancelFormalConfirmation("Formal confirmation canceled because the classroom view is stopping.");
@@ -2337,6 +2341,7 @@ namespace AvatarStroop.Unity
         {CancelPreviewPracticeRequest("Practice request canceled because the headset view stopped.");BeginControllerUiPoll(false);if(preSessionChoice!=null)preSessionChoice.Cancel();if(recordingSetup!=null)CancelRecordingChoices(ViveNamedRecordingSetup.CancellationCause.ViewStopped);if(device!=null){device.Dispose();device=null;}}
         void OnDestroy()
         {
+            ClosePilot();
             CancelPreviewPracticeRequest("Practice request canceled because the interface was destroyed.");
             CloseLegacyWozTaskBinding();
             if(namedRawPump!=null)AbortRawScenePresentation();

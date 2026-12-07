@@ -18,6 +18,8 @@ namespace AvatarStroop.Runtime
         readonly Thread thread=Thread.CurrentThread;
         readonly MonotonicClock clock;
         readonly bool participant;
+        readonly bool pilot;
+        const string PilotVersion="avatar-contingency-pilot-1";
         readonly RealtimeClient client;
         readonly Callbacks callbacks;
         readonly string nonce=Guid.NewGuid().ToString("N");
@@ -33,9 +35,9 @@ namespace AvatarStroop.Runtime
         public bool RoomReady {get{return !Terminal&&joined;}}
         public bool PeerConnected {get{return !Terminal&&peerActor>0&&helloReceived;}}
         public bool PeerConfirmed {get{return !Terminal&&confirmed;}}
-        public bool ReadyForOffer {get{return participant&&PeerConfirmed&&!offerPublished;}}
+        public bool ReadyForOffer {get{return !pilot&&participant&&PeerConfirmed&&!offerPublished;}}
         public string OperatorClockId {get;private set;}
-        public bool OfferAvailable {get{return !participant&&!Terminal&&offer!=null&&!offerTaken;}}
+        public bool OfferAvailable {get{return !pilot&&!participant&&!Terminal&&offer!=null&&!offerTaken;}}
         public bool OperatorStarted {get;private set;}
         public bool ParticipantStarted {get;private set;}
         public bool Complete {get{return !Terminal&&OperatorStarted&&ParticipantStarted;}}
@@ -52,27 +54,38 @@ namespace AvatarStroop.Runtime
         {return new ViveWozPhotonSession(appId,region,clock,false,NewRoomCode());}
         public static ViveWozPhotonSession JoinParticipant(string appId,string region,MonotonicClock clock,string roomCode)
         {return new ViveWozPhotonSession(appId,region,clock,true,NormalizeRoomCode(roomCode));}
-        ViveWozPhotonSession(string appId,string region,MonotonicClock clock,bool participant,string code)
+        public static ViveWozPhotonSession CreatePilotOperator(string appId,string region,MonotonicClock clock)
+        {return new ViveWozPhotonSession(appId,region,clock,false,NewRoomCode(),true);}
+        public static ViveWozPhotonSession JoinPilotParticipant(string appId,string region,MonotonicClock clock,string roomCode)
+        {return new ViveWozPhotonSession(appId,region,clock,true,NormalizeRoomCode(roomCode),true);}
+        ViveWozPhotonSession(string appId,string region,MonotonicClock clock,bool participant,string code,bool pilot=false)
         {
             Guid parsed;if(clock==null||!Guid.TryParse(appId,out parsed)||parsed==Guid.Empty)throw new ArgumentException("A configured Photon Realtime application and current clock are required.");
             if(String.IsNullOrWhiteSpace(region))region="asia";
             region=region.Trim().ToLowerInvariant();if(region.Length>16)throw new ArgumentException("Invalid Photon region.");
             foreach(char c in region)if(c<'a'||c>'z')throw new ArgumentException("Invalid Photon region.");
-            this.clock=clock;this.participant=participant;RoomCode=code;Region=region;
+            this.clock=clock;this.participant=participant;this.pilot=pilot;RoomCode=code;Region=region;
             if(!participant)OperatorClockId=clock.ClockId;
             setupStarted=Now;Status="Connecting to Photon Cloud...";
             client=new RealtimeClient();callbacks=new Callbacks(this);client.AddCallbackTarget(callbacks);
             // All traffic, including relayed events, uses TLS. No UDP fallback.
-            var settings=Settings(appId,region);
+            var settings=pilot?PilotSettings(appId,region):Settings(appId,region);
             if(!client.ConnectUsingSettings(settings))Fail("connect_not_started");
         }
         internal static AppSettings Settings(string appId,string region)
         {return new AppSettings{AppIdRealtime=appId,AppVersion=Version,FixedRegion=region,
             Protocol=ConnectionProtocol.WebSocketSecure,EnableProtocolFallback=false,
             ClientLogging=LogLevel.Off,NetworkLogging=LogLevel.Off};}
+        internal static AppSettings PilotSettings(string appId,string region)
+        {var settings=Settings(appId,region);settings.AppVersion=PilotVersion;return settings;}
         internal static bool ValidPeerHello(string[] fields,bool participant)
         {return fields!=null&&fields.Length==4&&fields[0]==Version&&fields[1]==(participant?"operator":"participant")&&
             Nonce(fields[2])&&!String.IsNullOrEmpty(fields[3])&&fields[3].Length<=160;}
+        internal static bool ValidPilotPeerHello(string[] fields,bool participant)
+        {
+            if(fields==null||fields.Length!=4||fields[0]!=PilotVersion)return false;
+            var copy=(string[])fields.Clone();copy[0]=Version;return ValidPeerHello(copy,participant);
+        }
         void Owner(){if(!Object.ReferenceEquals(thread,Thread.CurrentThread))throw new InvalidOperationException("Photon owner thread required.");}
         double Now
         {get{Owner();double at;if(!clock.TryReadRecordingAdmissionTime(out at)||at<lastTime)throw new InvalidOperationException("Current monotonic clock required.");lastTime=at;return at;}}
@@ -139,7 +152,19 @@ namespace AvatarStroop.Runtime
         }
         void PlayerEntered(Player player)
         {if(Terminal)return;if(client.CurrentRoom.PlayerCount!=2){Fail("room_membership");return;}Pin(player.ActorNumber);if(!Terminal)SendHello();}
-        void SendHello(){Send(Hello,new[]{Version,participant?"participant":"operator",nonce,clock.ClockId});}
+        void SendHello(){Send(Hello,new[]{pilot?PilotVersion:Version,participant?"participant":"operator",nonce,clock.ClockId});}
+        void PilotConfirmed()
+        {
+            if(!pilot)return;
+            channelClaimed=true;channelStarted=true;OperatorStarted=true;ParticipantStarted=true;
+            Status="Pilot peers confirmed. Waiting for participant block readiness.";
+        }
+        // Pilot peers have their own room application version and bounded packet codec.
+        // No legacy task offer/answer content is transmitted on this channel.
+        internal bool SendPilot(byte[] bytes)
+        {Owner();return pilot&&Complete&&bytes!=null&&bytes.Length>0&&bytes.Length<=PilotWozLink.MaximumPacketBytes&&Send(Datagram,(byte[])bytes.Clone());}
+        internal int ReceivePilot(byte[] bytes,out double received)
+        {Owner();received=0;return pilot&&Complete&&inbox.Count>0?inbox.Receive(bytes,out received):0;}
         void Event(EventData value)
         {
             Owner();if(Terminal||value==null)return;
@@ -157,7 +182,7 @@ namespace AvatarStroop.Runtime
             if(fields==null){Fail("setup_shape");return;}
             if(value.Code==Hello)
             {
-                if(!ValidPeerHello(fields,participant))
+                if(pilot?!ValidPilotPeerHello(fields,participant):!ValidPeerHello(fields,participant))
                 {Fail("peer_hello");return;}
                 if(helloReceived){if(remoteNonce!=fields[2]||remoteClock!=fields[3])Fail("peer_hello_changed");return;}
                 remoteNonce=fields[2];remoteClock=fields[3];helloReceived=true;
@@ -166,14 +191,15 @@ namespace AvatarStroop.Runtime
                 return;
             }
             if(!helloReceived||fields.Length<2||fields[0]!=remoteNonce||fields[1]!=nonce){Fail("setup_identity");return;}
+            if(pilot&&value.Code!=Confirm&&value.Code!=ConfirmAck){Fail("legacy_setup_in_pilot_room");return;}
             switch(value.Code)
             {
                 case Confirm:
                     if(!participant||confirmed||fields.Length!=2){Fail("unexpected_confirmation");return;}
-                    confirmed=true;Send(ConfirmAck,new[]{nonce,remoteNonce});Status="Connected. Preparing the current session...";break;
+                    confirmed=true;Send(ConfirmAck,new[]{nonce,remoteNonce});Status="Connected. Preparing the current session...";PilotConfirmed();break;
                 case ConfirmAck:
                     if(participant||!confirmSent||confirmed||fields.Length!=2){Fail("unexpected_confirmation_ack");return;}
-                    confirmed=true;Status="Participant confirmed. Waiting for session...";break;
+                    confirmed=true;Status="Participant confirmed. Waiting for session...";PilotConfirmed();break;
                 case Offer:
                     if(participant||!confirmed||offer!=null||offerTaken||fields.Length!=3||String.IsNullOrEmpty(fields[2])||fields[2].Length>2048)
                     {Fail("unexpected_offer");return;}
@@ -192,7 +218,7 @@ namespace AvatarStroop.Runtime
         // A channel can be claimed once, only by the exact pairing/clock/role.
         internal Channel Claim(ViveLegacyWozProcessPairing pairing,PeerRole role,MonotonicClock localClock)
         {
-            Owner();if(Terminal||!confirmed||channelClaimed||!Object.ReferenceEquals(clock,localClock)||pairing==null||
+            Owner();if(pilot||Terminal||!confirmed||channelClaimed||!Object.ReferenceEquals(clock,localClock)||pairing==null||
                 (role==PeerRole.Participant)!=participant||pairing.Context.Operator.ClockId!=OperatorClockId||
                 pairing.Context.Peer(role).ClockId!=clock.ClockId||pairing.Context.Peer(participant?PeerRole.Operator:PeerRole.Participant).ClockId!=remoteClock||(!participant&&!offerTaken))
                 throw new InvalidOperationException("Current confirmed Photon room and exact pairing required.");

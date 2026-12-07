@@ -166,20 +166,7 @@ namespace AvatarStroop.Unity
             else if(!scene.GeometryValid)reason="geometry_unavailable";
             else
             {
-                category="other";reason="valid_surface_proxy";float nearest=Single.PositiveInfinity;
-                for(int i=0;i<6;i++)
-                {
-                    if(!scene.Geometry[i].Enabled)continue;
-                    float distance;Vector3 localHit;
-                    if(!TryIntersectAoiMatrix(scene.Inverses[i],i==0,worldOrigin,worldDirection,out distance,out localHit)||distance>=nearest)continue;
-                    nearest=distance;
-                    // The dark board's front (-Z) is the task surface. The front
-                    // (+Z) hemisphere of the head is the face; back-head hits are
-                    // other and can occlude eyes behind the head. Nearest surfaces
-                    // make eyes and remaining face mutually exclusive.
-                    category=i==0?(localHit.z<=-.4999f?"task":"other"):
-                        i==1?(localHit.z>=0?"remaining_face":"other"):"eyes";
-                }
+                category=ClassifyViveAoi(scene.Geometry,scene.Inverses,worldOrigin,worldDirection);reason="valid_surface_proxy";
             }
             double? completed=captureCompleted==null?(double?)null:captureCompleted();
             if(completed.HasValue&&(!AoiFinite(completed.Value)||completed.Value<captureLocalSeconds))
@@ -199,6 +186,22 @@ namespace AvatarStroop.Unity
             var renderer=value.GetComponent<Renderer>();
             return renderer!=null&&renderer.enabled&&presentationCamera!=null&&
                 (presentationCamera.cullingMask&(1<<value.gameObject.layer))!=0;
+        }
+        static string ClassifyViveAoi(ViveEyeAoiGeometry[] geometry,Matrix4x4[] inverses,Vector3 origin,Vector3 direction)
+        {
+            string category="other";float nearest=Single.PositiveInfinity;
+            for(int i=0;i<geometry.Length;i++)
+            {
+                if(!geometry[i].Enabled)continue;
+                float distance;Vector3 localHit;
+                if(!TryIntersectAoiMatrix(inverses[i],i==0,origin,direction,out distance,out localHit)||distance>=nearest)continue;
+                nearest=distance;
+                // The task is the board front (-Z); the head front (+Z) is
+                // remaining face. Nearest surfaces make eyes/face exclusive.
+                category=i==0?(localHit.z<=-.4999f?"task":"other"):
+                    i==1?(localHit.z>=0?"remaining_face":"other"):"eyes";
+            }
+            return category;
         }
         internal static bool IsRecentViveEyeAoiScene(int sceneFrame,int currentFrame,double completed,double capture)
         {

@@ -703,6 +703,7 @@ namespace AvatarStroop.Unity
         }
         void LayoutHud()
         {
+            if(pilotViewActive){LayoutPilotHud();return;}
             questionnaireResponseVisible=false;
             questionnaireInstructionVisible=false;
             restResponseVisible=false;
@@ -1550,6 +1551,7 @@ namespace AvatarStroop.Unity
             string rawText = capturedStimulusText;
             Color rawColor = capturedStimulusColor;
             string searchLayout=capturedVisualSearchLayout;
+            if(pilotViewActive)RecordPilotCompletedRender(present,trial,frame);
             bool rawStable = false;
             try{rawStable=visualSearch?VisualSearchCaptureStable():capturedStimulusContent&&String.Equals(rawText,stimulusText.text,StringComparison.Ordinal)&&rawColor.Equals(stimulusText.color);}
             catch(Exception){rawStable=false;}

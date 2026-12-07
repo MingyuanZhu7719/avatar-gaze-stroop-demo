@@ -83,6 +83,10 @@ namespace AvatarStroop.Tests
         public static int Main(string[] args)
         {
             var suite=new TestSuite(); TrialPlanTests.Register(suite); ExperimentTests.Register(suite);
+            PilotProtocolTests.Register(suite);
+            YokedTrajectoryTests.Register(suite);
+            PilotWozLinkTests.Register(suite);
+            PilotRecordingAnalysisTests.Register(suite);
             PreviewFlowTests.Register(suite);
             ResponseRuleTests.Register(suite);
             VisualSearchTests.Register(suite);

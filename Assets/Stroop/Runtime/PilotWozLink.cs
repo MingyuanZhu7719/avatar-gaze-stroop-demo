@@ -1,0 +1,144 @@
+using System;
+using System.IO;
+using System.Text;
+using AvatarStroop.Core;
+
+namespace AvatarStroop.Runtime
+{
+    // The shared room/role/confirmation implementation is ViveWozPhotonSession.
+    // This pilot payload deliberately has no stimulus, answer, accuracy or RT fields.
+    public sealed class PilotPeerFrame
+    {
+        public long Sequence;
+        public double SentAt,ReceivedAt;
+        public string StateKey="",Task="",Phase="",Condition="";
+        public bool SharePose,HeadValid,EyeValid;
+        public Vec3 Position,EyeDirection;
+        public Rotation HeadRotation;
+    }
+    public sealed class PilotWozLink : IDisposable
+    {
+        const int Magic=0x31545043;
+        internal const int MaximumPacketBytes=4096;
+        internal const double MaximumPoseAgeSeconds=.3;
+        static readonly Encoding StrictUtf8=new UTF8Encoding(false,true);
+        readonly MonotonicClock clock;
+        readonly byte[] buffer=new byte[MaximumPacketBytes];
+        long sequence,lastReceived=-1;
+        public ViveWozPhotonSession Room {get;private set;}
+        public PilotPeerFrame Latest {get;private set;}
+        public string Failure {get;private set;}
+        public bool IsOperator {get;private set;}
+        public bool Connected {get{return Failure==null&&Room.Complete;}}
+        public PilotWozLink(string appId,string region,MonotonicClock clock,bool isOperator,string room=null)
+        {
+            this.clock=clock??throw new ArgumentNullException("clock");IsOperator=isOperator;
+            Room=isOperator?ViveWozPhotonSession.CreatePilotOperator(appId,region,clock):
+                ViveWozPhotonSession.JoinPilotParticipant(appId,region,clock,room);
+        }
+        public void Service()
+        {
+            Room.Service();if(Room.Terminal){Failure=Room.FailureReason;Latest=null;return;}
+            if(!Connected)return;
+            for(int i=0;i<64;i++)
+            {
+                double received;int length=Room.ReceivePilot(buffer,out received);if(length==0)break;
+                PilotPeerFrame frame;
+                if(!TryDecode(buffer,length,out frame)){Failure="Invalid pilot pose packet";Latest=null;Room.Dispose();return;}
+                if(frame.Sequence<=lastReceived)continue;
+                lastReceived=frame.Sequence;frame.ReceivedAt=received;Latest=frame;
+            }
+        }
+        public bool Send(PilotPeerFrame frame)
+        {
+            if(!Connected||frame==null)return false;
+            frame.Sequence=sequence++;frame.SentAt=clock.Now;
+            return Room.SendPilot(Encode(frame));
+        }
+        public bool TryPose(string stateKey,double maximumAge,out PilotPeerFrame frame)
+        {
+            frame=Latest;
+            return Connected&&PoseCurrent(frame,stateKey,clock.Now,maximumAge);
+        }
+        internal static bool PoseCurrent(PilotPeerFrame frame,string stateKey,double now,double maximumAge)
+        {return frame!=null&&Finite(now)&&Finite(maximumAge)&&maximumAge>0&&maximumAge<=MaximumPoseAgeSeconds&&
+            !String.IsNullOrEmpty(stateKey)&&frame.SharePose&&frame.HeadValid&&frame.StateKey==stateKey&&
+            frame.Condition=="Live"&&SharingPhase(frame.Phase)&&Finite(frame.ReceivedAt)&&frame.ReceivedAt>=0&&
+            now>=frame.ReceivedAt&&now<=frame.ReceivedAt+maximumAge;}
+        internal static byte[] Encode(PilotPeerFrame f)
+        {
+            if(f==null||!HeaderValid(f))throw new ArgumentException("Invalid pilot pose header.");
+            if(f.SharePose&&(f.HeadValid&&(!f.HeadRotation.IsUnit||!PositionValid(f.Position))||f.EyeValid&&(!f.HeadValid||!f.EyeDirection.IsUnit)))
+                throw new ArgumentException("Invalid reported head or gaze pose.");
+            using(var ms=new MemoryStream())using(var w=new BinaryWriter(ms,StrictUtf8))
+            {
+                w.Write(Magic);w.Write(f.Sequence);w.Write(f.SentAt);
+                w.Write(f.StateKey??"");w.Write(f.Task??"");w.Write(f.Phase??"");w.Write(f.Condition??"");
+                w.Write(f.SharePose);w.Write(f.SharePose&&f.HeadValid);w.Write(f.SharePose&&f.EyeValid);
+                if(f.SharePose)
+                {
+                    // Invalid values are explicit flags, never stale measurements.
+                    Vector(w,f.HeadValid?f.Position:new Vec3());var q=f.HeadValid?f.HeadRotation:Rotation.Identity;
+                    w.Write(q.X);w.Write(q.Y);w.Write(q.Z);w.Write(q.W);Vector(w,f.EyeValid?f.EyeDirection:new Vec3());
+                }
+                return ms.ToArray();
+            }
+        }
+        internal static bool TryDecode(byte[] bytes,int length,out PilotPeerFrame f)
+        {
+            f=null;
+            try
+            {
+                if(bytes==null||length<27||length>MaximumPacketBytes||length>bytes.Length)return false;
+                using(var ms=new MemoryStream(bytes,0,length,false))using(var r=new BinaryReader(ms,StrictUtf8))
+                {
+                    if(r.ReadInt32()!=Magic)return false;
+                    var p=new PilotPeerFrame{Sequence=r.ReadInt64(),SentAt=r.ReadDouble(),StateKey=ReadText(r,200),Task=ReadText(r,40),Phase=ReadText(r,40),Condition=ReadText(r,40),
+                        SharePose=ReadBool(r),HeadValid=ReadBool(r),EyeValid=ReadBool(r)};
+                    if(!HeaderValid(p))return false;
+                    if(p.SharePose){p.Position=Vector(r);p.HeadRotation=new Rotation(r.ReadDouble(),r.ReadDouble(),r.ReadDouble(),r.ReadDouble());p.EyeDirection=Vector(r);}
+                    if(ms.Position!=ms.Length||!p.SharePose&&(p.HeadValid||p.EyeValid)||p.EyeValid&&!p.HeadValid||
+                        p.SharePose&&(!PositionValid(p.Position)||!p.HeadRotation.IsUnit||!VectorFinite(p.EyeDirection))||p.EyeValid&&!p.EyeDirection.IsUnit)return false;
+                    f=p;return true;
+                }
+            }
+            catch(Exception){return false;}
+        }
+        static bool HeaderValid(PilotPeerFrame f)
+        {
+            if(f.Sequence<0||!Finite(f.SentAt)||f.SentAt<0||!StateKey(f.StateKey)||
+                !EnumName<PilotTask>(f.Task,true)||!EnumName<PilotCondition>(f.Condition,true)||
+                !(f.Phase=="Waiting"||EnumName<PilotPhase>(f.Phase,false)))return false;
+            return !f.SharePose||f.Condition=="Live"&&SharingPhase(f.Phase);
+        }
+        static bool EnumName<T>(string value,bool allowEmpty) where T:struct
+        {T parsed;return allowEmpty&&String.IsNullOrEmpty(value)||value!=null&&Enum.TryParse<T>(value,out parsed)&&Enum.IsDefined(typeof(T),parsed)&&parsed.ToString()==value;}
+        static bool SharingPhase(string value){return value=="BlockReady"||value=="Countdown"||value=="Formal";}
+        static bool StateKey(string value)
+        {
+            if(String.IsNullOrEmpty(value)||value.Length>200)return false;
+            foreach(char c in value)if(!(c>='a'&&c<='z'||c>='A'&&c<='Z'||c>='0'&&c<='9'||c=='-'||c=='_'||c==':'))return false;
+            return true;
+        }
+        static bool PositionValid(Vec3 v){return VectorFinite(v)&&Math.Abs(v.X)<=1000&&Math.Abs(v.Y)<=1000&&Math.Abs(v.Z)<=1000;}
+        static bool ReadBool(BinaryReader r){byte value=r.ReadByte();if(value>1)throw new InvalidDataException("Invalid Boolean.");return value==1;}
+        static string ReadText(BinaryReader r,int maximumBytes)
+        {
+            // Read the same 7-bit prefix BinaryWriter uses, checking the byte
+            // bound before allocation/UTF8 decode rather than after ReadString.
+            int length=0,shift=0;byte part;
+            do
+            {
+                if(shift>=28)throw new InvalidDataException("Invalid string size.");
+                part=r.ReadByte();length|=(part&127)<<shift;shift+=7;
+            }while((part&128)!=0);
+            if(length>maximumBytes||length>r.BaseStream.Length-r.BaseStream.Position)throw new InvalidDataException("Oversize pilot string.");
+            var bytes=r.ReadBytes(length);return StrictUtf8.GetString(bytes);
+        }
+        static bool Finite(double d){return !Double.IsNaN(d)&&!Double.IsInfinity(d);}
+        static bool VectorFinite(Vec3 v){return Finite(v.X)&&Finite(v.Y)&&Finite(v.Z);}
+        static void Vector(BinaryWriter w,Vec3 v){w.Write(v.X);w.Write(v.Y);w.Write(v.Z);}
+        static Vec3 Vector(BinaryReader r){return new Vec3(r.ReadDouble(),r.ReadDouble(),r.ReadDouble());}
+        public void Dispose(){Latest=null;Room.Dispose();}
+    }
+}
