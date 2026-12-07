@@ -8,6 +8,9 @@ using AvatarStroop.Runtime;
 using UnityEditor.SceneManagement;
 using UnityEngine;
 using UnityEngine.Rendering;
+#if STROOP_XR_PREVIEW
+using UnityEngine.XR.Management;
+#endif
 
 namespace AvatarStroop.Unity.Editor
 {
@@ -86,6 +89,71 @@ namespace AvatarStroop.Unity.Editor
         {owner.GetType().GetField(name,BindingFlags.Instance|BindingFlags.NonPublic).SetValue(owner,value);}
         static void Invoke(object owner,string name,params object[] args)
         {owner.GetType().GetMethod(name,BindingFlags.Instance|BindingFlags.NonPublic).Invoke(owner,args);}
+        static void PilotPreparation()
+        {
+            // Use the packaged classroom's actual serialized wiring, rather
+            // than View(), which already creates a pilot presentation and
+            // previously bypassed PreparePilot's duplicate-mapping path.
+            const string path="Assets/Stroop/Generated/ViveClassroomPreview.unity";
+            Require(File.Exists(path),"generated player scene is missing");
+            var scene=EditorSceneManager.OpenScene(path,OpenSceneMode.Single);
+            var view=scene.GetRootGameObjects().SelectMany(x=>x.GetComponentsInChildren<WorldSpaceExperimentView>(true)).Single();
+            var rig=scene.GetRootGameObjects().SelectMany(x=>x.GetComponentsInChildren<ViveStroopPreviewRig>(true)).Single();
+            var owner=scene.GetRootGameObjects().SelectMany(x=>x.GetComponentsInChildren<ViveStroopDevelopmentBootstrap>(true)).Single();
+            var flags=BindingFlags.Instance|BindingFlags.NonPublic;
+            Require(ReferenceEquals(typeof(ViveStroopDevelopmentBootstrap).GetField("view",flags).GetValue(owner),view)&&
+                ReferenceEquals(typeof(ViveStroopDevelopmentBootstrap).GetField("rig",flags).GetValue(owner),rig),"saved pilot owner wiring is incomplete");
+            Require(ReferenceEquals(typeof(ViveStroopPreviewRig).GetField("development",flags).GetValue(rig),owner),"saved rig has no pilot owner");
+            Require(!rig.ViewRunning&&typeof(ViveStroopDevelopmentBootstrap).GetField("device",flags).GetValue(owner)==null,
+                "saved scene started an input adapter or XR automatically");
+            var clock=new MonotonicClock("synthetic-pilot-preparation");
+            typeof(ViveStroopDevelopmentBootstrap).GetProperty("PilotSelected",flags).SetValue(owner,true);
+            Set(owner,"sharedClock",clock);
+            foreach(bool observer in new[]{false,true,false})
+            {
+                typeof(ViveStroopDevelopmentBootstrap).GetProperty("PilotOperator",flags).SetValue(owner,observer);
+                Invoke(owner,"PreparePilotView");
+                Require(view.Role==(observer?Actor.Operator:Actor.Participant),"pilot preparation kept the wrong display role");
+                Require(view.GetComponentsInChildren<Transform>(true).Count(x=>x.name=="ViveControllerLegend")==1,
+                    "pilot preparation duplicated or omitted the fixed controller legend");
+                Require(ReferenceEquals(owner.SharedClock,clock)&&typeof(ViveStroopDevelopmentBootstrap).GetField("device",flags).GetValue(owner)==null,
+                    "view preparation replaced the clock or registered inputs before explicit XR start");
+                Require(typeof(ViveStroopDevelopmentBootstrap).GetField("pilotLink",flags).GetValue(owner)==null&&
+                    typeof(ViveStroopDevelopmentBootstrap).GetField("pilotRecorder",flags).GetValue(owner)==null,
+                    "network-free view preparation opened a room or recorder");
+            }
+            // Global legacy mapping protection must stay strict. The repair is
+            // removal of a duplicate caller, not making all configurations no-op.
+            bool duplicateRejected=false;
+            try{view.ConfigureViveDevelopmentPreview(ViveFixedTrackpadMapping.Create(),ViveFixedTrackpadMapping.SectorThreshold);}
+            catch(InvalidOperationException e){duplicateRejected=e.Message=="A VIVE mapping is already configured.";}
+            Require(duplicateRejected,"legacy duplicate mapping guard was weakened");
+            var manager=XRGeneralSettings.Instance==null?null:XRGeneralSettings.Instance.Manager;
+            Require(manager!=null&&manager.activeLoader==null&&!manager.isInitializationComplete,"fixture requires the saved, unstarted XR manager");
+            // Register and release InputActionMaps only. Do not initialize the
+            // loader, poll hardware or open an installed eye client.
+            foreach(bool observer in new[]{false,true})
+            {
+                typeof(ViveStroopDevelopmentBootstrap).GetProperty("PilotOperator",flags).SetValue(owner,observer);
+                Invoke(owner,"PreparePilotView");
+                try
+                {
+                    owner.PrepareInputBeforeXr();
+                    Require((bool)typeof(ViveStroopDevelopmentBootstrap).GetProperty("StartupControllerConfigured",flags).GetValue(owner),
+                        "pilot role did not register startup controller input");
+                    var device=typeof(ViveStroopDevelopmentBootstrap).GetField("device",flags).GetValue(owner);
+                    Require((VivePreviewControllerHand)device.GetType().GetProperty("Hand").GetValue(device)==VivePreviewControllerHand.Automatic,
+                        "pilot role lost automatic single-controller selection");
+                    bool secondRejected=false;
+                    try{owner.PrepareInputBeforeXr();}catch(InvalidOperationException){secondRejected=true;}
+                    Require(secondRejected,"duplicate input registration was permitted");
+                    Require(manager.activeLoader==null&&!rig.ViewRunning&&ReferenceEquals(owner.SharedClock,clock),
+                        "input registration started XR or changed the pilot clock");
+                }
+                finally{owner.AfterXrStop();}
+                Require(typeof(ViveStroopDevelopmentBootstrap).GetField("device",flags).GetValue(owner)==null,"input adapter cleanup failed");
+            }
+        }
         static void PilotLifecycle()
         {
             var view=View();
@@ -133,6 +201,9 @@ namespace AvatarStroop.Unity.Editor
             if(SystemInfo.graphicsDeviceType==GraphicsDeviceType.Null||GraphicsSettings.currentRenderPipeline!=null)
                 throw new InvalidOperationException("Use the built-in graphics pipeline without -nographics.");
             Directory.CreateDirectory(output);checks=0;
+#if STROOP_XR_PREVIEW
+            PilotPreparation();
+#endif
             foreach(PilotTask task in Enum.GetValues(typeof(PilotTask)))
             {
                 var view=View();var clock=new Clock();var session=Session(clock,task);session.BeginTutorial();

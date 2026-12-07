@@ -132,13 +132,24 @@ namespace AvatarStroop.Unity
                 pilotSession=new PilotSession(config,sharedClock);
                 pilotOutput=Path.Combine(Path.GetDirectoryName(Application.dataPath),"PilotData",config.ParticipantId,config.SessionId);
             }
-            view.ConfigureViveDevelopmentPreview(ViveFixedTrackpadMapping.Create(),.5);
-            view.ConfigurePilotObserver(PilotOperator);
-            view.SetViveLegacyPreviewNotice(false);
+            PreparePilotView();
             pilotLink=new PilotWozLink(appId,region,sharedClock,PilotOperator,PilotOperator?null:pilotRoom);
             pilotPrepared=true;Camera.onPostRender+=PilotAfterRender;
             pilotNotice=PilotOperator?"Start the headset view, then confirm the intended participant.":"Start the headset view. The participant will make the recording/sharing choices there.";
             view.SetPilotNotice("Ready","Please wait for the researcher to start the headset view.");
+        }
+        void PreparePilotView()
+        {
+            if(view==null||rig==null||sharedClock==null)throw new InvalidOperationException("The pilot requires its scene view, rig and shared clock.");
+            // The pilot adapter owns its fixed mapping and legend. Calling the
+            // legacy ConfigureViveDevelopmentPreview first creates the same
+            // legend twice and aborts both roles before room creation. Retain
+            // the legacy duplicate-configuration guard; use the pilot entry
+            // point for both first preparation and a preconfigured pilot view.
+            view.ConfigurePilotObserver(PilotOperator);
+            view.SetViveLegacyPreviewNotice(false);
+            // Input registration belongs to BeginView/PrepareInputBeforeXr,
+            // immediately before the XR loader starts, for either pilot role.
         }
         void ServicePilot()
         {
