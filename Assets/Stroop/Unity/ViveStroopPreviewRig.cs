@@ -386,6 +386,12 @@ namespace AvatarStroop.Unity
         }
         void OnGUI()
         {
+            if (development != null && development.PilotSelected)
+            {
+                using (var frame = new PilotDesktop.Canvas(Screen.width, Screen.height))
+                    development.DrawPilotConsole();
+                return;
+            }
             using(var desktop=ViveOwnerDesktopLayout.Begin())
                 DrawOwnerDesktop(desktop.Width,desktop.Height);
         }

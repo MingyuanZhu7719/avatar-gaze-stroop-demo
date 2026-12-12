@@ -7,6 +7,7 @@ namespace AvatarStroop.Core
 {
     public enum PilotTask { InkColour, WordMeaning, SameDirection, OppositeDirection, VisualSearch }
     public enum PilotCondition { Live, Yoked, SustainedGaze, NoAvatar }
+    internal enum PilotStimulusStream : uint { Tutorial=1, Exam=2, Original=3, Replacement=4 }
     // Values match the existing physical VIVE quadrants (red/up, green/right,
     // blue/down, yellow/left). Colour is only an input code in direction tasks.
     public enum PilotDirection { Up, Right, Down, Left }
@@ -17,6 +18,7 @@ namespace AvatarStroop.Core
     {
         public const string Version="contingency-pilot-v1";
         public const string AllocationVersion="contingency-williams-v1";
+        public const string StimulusVersion="contingency-stimuli-v2";
         public string ParticipantId {get;private set;}
         public string SessionId {get;private set;}
         public int EnrollmentSlot {get;private set;}
@@ -71,7 +73,23 @@ namespace AvatarStroop.Core
         {return SourceLibraryOnly?new[]{PilotCondition.Live}:Array.ConvertAll(Allocation(task).Order,c=>(PilotCondition)(int)c);}
         public int[] ListIndices(PilotTask task)
         {var allocation=Allocation(task);return SourceLibraryOnly?new[]{allocation.ListByBlock[Array.IndexOf(allocation.Order,Condition.A)]}:allocation.ListByBlock;}
-        public uint TaskSeed(PilotTask task){return unchecked(Seed+(uint)task*0x9E3779B9u);}
+
+        // Mix each dimension before adding the next. Linear task/chunk offsets
+        // used to cancel the list offsets inside the colour and search generators.
+        // Do not key these streams on block position, condition, ID or performance.
+        internal static uint Substream(uint seed,uint key)
+        {
+            unchecked
+            {
+                uint value=seed^(key+0x9E3779B9u);
+                value=(value^(value>>16))*0x85EBCA6Bu;
+                value=(value^(value>>13))*0xC2B2AE35u;
+                return value^(value>>16);
+            }
+        }
+        public uint TaskSeed(PilotTask task){return Substream(Seed,(uint)task);}
+        internal uint StimulusSeed(PilotTask task,PilotStimulusStream stream,int roundOrChunk)
+        {return Substream(Substream(TaskSeed(task),(uint)stream),(uint)roundOrChunk);}
     }
 
     public sealed class PilotTrial

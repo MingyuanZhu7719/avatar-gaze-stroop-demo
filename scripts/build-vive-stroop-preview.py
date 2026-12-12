@@ -22,6 +22,7 @@ rehearsal = load("vive_rehearsal_build", "build-vive-eye-preview.py")
 photon = load("vive_woz_photon_sdk", "photon-sdk.py")
 PILOT_PROTOCOL = "contingency-pilot-v1"
 PILOT_MARKER = "contingency-pilot.enabled"
+PILOT_PRODUCT_VERSION = "3.2.0"
 
 
 def recording_options(controlled, legacy, woz, participant, pilot=False):
@@ -89,7 +90,7 @@ def recording_manifest(controlled=False, legacy=False, woz=False, participant=Fa
                                "local VIVE recording unavailable; no session coverage established")}
     if pilot:
         result.update(contingency_pilot=True, protocol=PILOT_PROTOCOL,
-                      product_name="Vive-Study - Contingency Pilot", product_version="3.0.0",
+                      product_name="Vive-Study - Contingency Pilot", product_version=PILOT_PRODUCT_VERSION,
                       default_setup="contingency_pilot", startup_marker=PILOT_MARKER,
                       available_tasks=["InkColour", "WordMeaning", "SameDirection", "OppositeDirection", "VisualSearch"],
                       available_conditions=["Live", "Yoked", "SustainedGaze", "NoAvatar"],
@@ -118,15 +119,25 @@ def build_intent(source, output, controlled=False, legacy=False, woz=False, part
 
 def start_here_text(controlled=False, legacy=False, guide="", woz=False, participant=False, pilot=False):
     if pilot:
-        return ("VIVE-STUDY - CONTINGENCY PILOT 3.0.0\n"
-                "Protocol: " + PILOT_PROTOCOL + ". This package opens the new pilot setup.\n"
-                "Choose Participant or Observer on the appropriate computer. Enter an anonymous participant ID and select the task subset.\n"
-                "Available conditions: Live WoZ, Yoked replay, sustained gaze and no avatar.\n"
-                "Available tasks: Ink colour, Word meaning, same direction, opposite direction and backpack Visual search.\n"
-                "Opening the package starts no XR view, task, network connection or recording. Explicit setup and participant choices remain required.\n"
-                "Tutorial/exam save task answers only; eye recording is limited to formal windows. Yoked requires a matching independently acquired source clip.\n"
-                "Use the complete matching package on both computers; keep UnityPlayer and its contingency-pilot.enabled marker together.\n"
-                "This is a configurable pilot implementation. Two-PC headset acceptance, fine eye accuracy and final study protocol approval remain pending.\n\n" + guide)
+        return (f"VIVE-STUDY - CONTINGENCY PILOT {PILOT_PRODUCT_VERSION}\n"
+                f"Protocol {PILOT_PROTOCOL}\n\n"
+                "Use the same complete package on both PCs. Keep UnityPlayer and its contingency-pilot.enabled marker together.\n"
+                "Run AvatarStroopViveEyePreview.exe on each PC. Opening the package starts no XR view, task, network connection or recording.\n"
+                "Use Eye tools before starting setup if you need to check tracking.\n\n"
+                "1. On the Operator PC, select Create room and share the room code with the researcher at the Participant PC.\n"
+                "2. On the Participant PC, select Set up session. In Session, enter the anonymous participant ID, enrollment slot and observer ID.\n"
+                "   Choose Study for Live WoZ, Yoked replay, sustained gaze and no avatar. Choose Source library to collect Live clips only.\n"
+                "3. In Tasks, select Ink colour, Word meaning, Same direction, Opposite direction or Visual search (backpacks). You can combine tasks.\n"
+                "4. In Study, use Browse or paste a path in Clips. Each task needs a matching independently acquired source clip.\n"
+                "5. In Review, check the assigned order and enter the room code. Select Join room to validate the files and connect.\n"
+                "6. On the Operator PC, verify the peer and select Confirm participant. Select Start headset on each PC.\n"
+                "7. The participant makes both recording and sharing choices in the headset. Tutorial and exam save task responses only.\n"
+                "   Eye recording is limited to formal windows. After the exam, select Begin block on the Participant PC for each ready block.\n"
+                "   Start Live with both gaze signals ready. During Live, eye loss uses head direction and answers continue.\n"
+                "   A gap of 1 s or longer marks the block as degraded. Keep its CSV separate from primary comparisons and do not use its clip.\n"
+                "8. Use Details to check status. Withdraw stops the session and preserves existing partial data.\n"
+                "   Wait for the CSV writer to show Closed, then select Open CSV on the Participant PC.\n\n"
+                "Two-PC headset acceptance, fine eye accuracy and final study protocol approval remain pending.\n\n" + guide)
     scope = recording_manifest(controlled, legacy, woz, participant)["recording_scope"]
     if participant:
         heading = ("VIVE PARTICIPANT STUDY\nPackage scope: " + scope + ".\n"
@@ -207,7 +218,7 @@ def main():
     parser.add_argument("--legacy-raw-recording-development", action="store_true", help="Also opt into legacy A/B/C/D raw recording capability; requires --controlled-recording-development. No recording starts automatically.")
     parser.add_argument("--legacy-woz-recording-development", action="store_true", help="Also opt into participant-local Legacy WoZ recording; requires both existing recording flags. No network or recording starts automatically.")
     parser.add_argument("--participant-recording", action="store_true", help="Build the A/B/C/D participant package with pseudonymous IDs and assigned stimulus lists. Automatic only unless --legacy-woz-recording-development is also explicit.")
-    parser.add_argument("--contingency-pilot", action="store_true", help="Build Vive-Study Contingency Pilot 3.0.0 with five tasks/four conditions; includes the existing participant and WoZ build capabilities. Does not start a task or device.")
+    parser.add_argument("--contingency-pilot", action="store_true", help=f"Build Vive-Study Contingency Pilot {PILOT_PRODUCT_VERSION} with five tasks and four conditions. Includes the existing participant and WoZ build capabilities. Does not start a task or device.")
     parser.add_argument("--render-fixture", action="store_true", help="Render a synthetic Editor image; no XR or eye capture.")
     parser.add_argument("--photon-config", type=Path, help="Private Photon config to copy beside the inner player; never printed or committed.")
     args = parser.parse_args()
@@ -281,7 +292,7 @@ def main():
                           photon_sdk=photon_package,
                           scene_checks=prepare.read_json(output / "vive-classroom-scene-validation.json"))
         prepare.write_json(marker, provenance)
-        print(("Built Vive-Study Contingency Pilot 3.0.0: " if args.contingency_pilot else "Built VIVE development preview: ") + str(launcher) + "; not headset validated.")
+        print((f"Built Vive-Study Contingency Pilot {PILOT_PRODUCT_VERSION}: " if args.contingency_pilot else "Built VIVE development preview: ") + str(launcher) + "; not headset validated.")
         return 0
     except (OSError, ValueError, KeyError, subprocess.CalledProcessError) as error:
         parser.error(str(error))

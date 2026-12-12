@@ -8,7 +8,7 @@ namespace AvatarStroop.Core
     // A separate protocol coordinator reuses the established stimulus generators
     // and physical response codes. It never relabels legacy A/B/C/D recordings.
     // All deadlines and responses use one caller-supplied monotonic clock.
-    public sealed class PilotSession
+    public sealed partial class PilotSession
     {
         readonly IClock clock;
         readonly List<PilotEvent> events=new List<PilotEvent>();
@@ -16,14 +16,16 @@ namespace AvatarStroop.Core
         readonly List<int> pendingRetests=new List<int>();
         readonly HashSet<int> retestOffered=new HashSet<int>();
         double lastTime,countdownEnd,blockEnd,celebrationEnd,restEnd;
-        double? liveInvalidSince,liveValidSince;
+        double? liveValidSince;
         bool? liveEyeAvailable;
         string liveEyeReason;
         bool formalCountdown,formalRecordingWindow,retesting;
         int plannedBlockPosition,trialIndex,tutorialRound,tutorialIndex,examIndex,completedOriginals;
         long nextEvent;
         Stimulus[] cachedChunk,exam;
+        uint trainingSeed,directionListSeed;
         int cachedChunkIndex=-1;
+        bool DirectionTask => Task==PilotTask.SameDirection||Task==PilotTask.OppositeDirection;
         public PilotConfiguration Configuration {get;private set;}
         public PilotPhase Phase {get;private set;}
         public PilotTask Task {get{return Configuration.Tasks[TaskIndex];}}
@@ -35,6 +37,10 @@ namespace AvatarStroop.Core
         public int ExamCorrect {get;private set;}
         public int ExamAttempt {get;private set;}
         public int QuestionIndex {get;private set;}
+        // Preserve the original item index in recordings. Both displays count
+        // only the prompts actually shown, including after a structural skip.
+        public int VisibleQuestionNumber => QuestionIndex + 1 -
+            (QuestionIndex > 3 && Condition == PilotCondition.NoAvatar ? 1 : 0);
         public PilotTrial CurrentTrial {get;private set;}
         public double? FormalStartTime {get;private set;}
         public double FormalElapsedSeconds {get{return FormalStartTime.HasValue?Math.Max(0,Math.Min(Configuration.BlockSeconds,Now()-FormalStartTime.Value)):0;}}
@@ -74,15 +80,17 @@ namespace AvatarStroop.Core
                 lists.Add(task+":"+String.Join("/",configuration.ListIndices(task)));}
             Emit("session_created","task_order",String.Join("/",configuration.Tasks),"condition_orders",String.Join(";",orders),
                 "list_orders",String.Join(";",lists),"seed",configuration.Seed.ToString(CultureInfo.InvariantCulture),
-                "allocation_version",PilotConfiguration.AllocationVersion,"block_seconds",N(configuration.BlockSeconds),
+                "allocation_version",PilotConfiguration.AllocationVersion,"stimulus_version",PilotConfiguration.StimulusVersion,
+                "block_seconds",N(configuration.BlockSeconds),
                 "countdown_seconds",N(configuration.CountdownSeconds),"minimum_rest_seconds",N(configuration.MinimumRestSeconds),
                 "show_hints",B(configuration.ShowHints),"show_pad_colours",B(configuration.ShowPadColours),
                 "live_eye_loss_seconds",N(configuration.LiveEyeLossSeconds),"eye_recovery_seconds",N(configuration.EyeRecoverySeconds),
+                "live_eye_policy","head_forward_on_loss_v1",
                 "purpose",configuration.SourceLibraryOnly?"independent_library":"within_participant_pilot",
                 "allow_replacement",B(configuration.AllowReplacement),
                 "retake_policy",configuration.AllowReplacement?"one_replacement_per_interrupted_block_at_task_end_original_preserved":"disabled_original_preserved",
                 "questionnaire_version",PilotQuestionnaire.Version,"analysis_status","pilot_protocol_not_frozen",
-                "clock_id",clock.ClockId,"rt_basis","software_presented_to_input_poll",
+                "clock_id",clock.ClockId,"rt_basis","software_presented_to_device_read_return_v2",
                 "planned_ratio","colour_congruency_50_50_search_12_24_50_50_full_chunks_actual_prefix_may_differ");
         }
 
@@ -101,7 +109,9 @@ namespace AvatarStroop.Core
         {
             SetRecordingWindow(false);Condition=null;OriginalBlockIndex=-1;BlockAttempt=0;CurrentTrial=null;retesting=false;
             FormalStartTime=null;tutorialRound=checked(tutorialRound+1);tutorialIndex=0;
-            Move(PilotPhase.Tutorial);Emit("tutorial_started","reason",reason,"tutorial_round",I(tutorialRound));CreateTrial("tutorial");
+            trainingSeed=Configuration.StimulusSeed(Task,PilotStimulusStream.Tutorial,tutorialRound);
+            Move(PilotPhase.Tutorial);Emit("tutorial_started","reason",reason,"tutorial_round",I(tutorialRound),
+                "stimulus_seed",trainingSeed.ToString(CultureInfo.InvariantCulture));CreateTrial("tutorial");
         }
         public void RequestExam()
         {
@@ -113,10 +123,10 @@ namespace AvatarStroop.Core
         public void BeginExam()
         {
             Require(PilotPhase.ExamReady);ExamAttempt=checked(ExamAttempt+1);ExamCorrect=0;examIndex=0;
-            uint seed=Configuration.TaskSeed(Task);
-            exam=Task==PilotTask.VisualSearch?VisualSearchPlans.PracticeExam(seed,ExamAttempt):TrialPlans.PracticeExam(seed,ExamAttempt);
+            trainingSeed=Configuration.StimulusSeed(Task,PilotStimulusStream.Exam,ExamAttempt);
+            if(!DirectionTask)exam=Task==PilotTask.VisualSearch?VisualSearchPlans.PracticeExam(trainingSeed,ExamAttempt):TrialPlans.PracticeExam(trainingSeed,ExamAttempt);
             formalCountdown=false;countdownEnd=Now()+Configuration.CountdownSeconds;Move(PilotPhase.Countdown);
-            Emit("exam_countdown","attempt",I(ExamAttempt));
+            Emit("exam_countdown","attempt",I(ExamAttempt),"stimulus_seed",trainingSeed.ToString(CultureInfo.InvariantCulture));
         }
         public void BeginBlock()
         {
@@ -147,6 +157,7 @@ namespace AvatarStroop.Core
         }
         void PrepareBlock(bool isRetest)
         {
+            ResetLiveEyeState();
             retesting=isRetest;OriginalBlockIndex=TaskIndex*ConditionCount+plannedBlockPosition;BlockIndex=checked(BlockIndex+1);
             BlockAttempt=isRetest?2:1;Condition=Configuration.Conditions(Task)[plannedBlockPosition];CurrentTrial=null;
             FormalStartTime=null;Move(PilotPhase.BlockReady);
@@ -169,21 +180,15 @@ namespace AvatarStroop.Core
             {
                 if(formalCountdown)
                 {
-                    if(Condition==PilotCondition.Live&&liveEyeAvailable!=true)
-                    {InterruptBlock("live_eye_unavailable_at_formal_start");return;}
                     FormalStartTime=now;blockEnd=now+Configuration.BlockSeconds;Move(PilotPhase.Formal);
+                    if(Condition==PilotCondition.Live&&liveEyeAvailable!=true)StartFallback(now);
                     Emit("formal_begin","formal_start_seconds",N(now),"deadline_seconds",N(blockEnd));CreateTrial("formal");
                 }
                 else{Move(PilotPhase.Exam);Emit("exam_started");CreateTrial("practice_exam");}
             }
             if(Phase==PilotPhase.Formal)
             {
-                // If a delayed Unity poll crosses several deadlines, an eye
-                // failure that already expired before block end cannot be
-                // converted into a completed block by that late poll.
-                double liveDeadline=liveInvalidSince.HasValue?liveInvalidSince.Value+Configuration.LiveEyeLossSeconds:Double.PositiveInfinity;
-                if(Condition==PilotCondition.Live&&liveEyeAvailable==false&&liveDeadline<blockEnd&&now>=liveDeadline)
-                {InterruptBlock("live_eye_loss:"+(liveEyeReason??"unavailable"));return;}
+                CheckSustainedLoss(Math.Min(now,blockEnd));
                 // Administrative block cutoff wins over a simultaneous input or
                 // per-trial timeout. Unfinished final trials are never incorrect.
                 if(now>=blockEnd)
@@ -208,20 +213,22 @@ namespace AvatarStroop.Core
             if(TargetPreviewActive)throw new InvalidOperationException("Search target preview is not search-array onset.");
             CurrentTrial.Onset=Now();EmitTrial("trial_presented",CurrentTrial);
         }
-        public bool SubmitPad(Colour response)
+        public bool SubmitPad(Colour response,double? sampledAt=null)
         {
             Tick();
-            if(!AcceptsResponse||CurrentTrial.IsVisualSearch||!Enum.IsDefined(typeof(Colour),response))return false;
+            if(!AcceptsResponse||CurrentTrial.IsVisualSearch||!Enum.IsDefined(typeof(Colour),response)||!ValidSample(sampledAt))return false;
             string label=CurrentTrial.Direction.HasValue?((PilotDirection)(int)response).ToString():response.ToString();
-            FinishTrial("Responded",response==CurrentTrial.ExpectedPad,label,null);AfterResponse();return true;
+            FinishTrial("Responded",response==CurrentTrial.ExpectedPad,label,null,sampledAt);AfterResponse();return true;
         }
-        public bool SubmitSearch(string itemId)
+        bool ValidSample(double? time)
+        {return !time.HasValue||time.Value>=CurrentTrial.Onset.Value&&time.Value<=Now();}
+        public bool SubmitSearch(string itemId,double? sampledAt=null)
         {
             Tick();
-            if(!AcceptsResponse||!CurrentTrial.IsVisualSearch)return false;
+            if(!AcceptsResponse||!CurrentTrial.IsVisualSearch||!ValidSample(sampledAt))return false;
             var layout=CurrentTrial.Stimulus.VisualSearch;
             if(layout.FindItem(itemId)==null){Emit("search_empty_selection","trial_id",CurrentTrial.Id);return false;}
-            FinishTrial("Responded",itemId==layout.TargetId,itemId,null);AfterResponse();return true;
+            FinishTrial("Responded",itemId==layout.TargetId,itemId,null,sampledAt);AfterResponse();return true;
         }
         bool AcceptsResponse {get{return (Phase==PilotPhase.Tutorial||Phase==PilotPhase.Exam||Phase==PilotPhase.Formal)&&CurrentTrial!=null&&CurrentTrial.Onset.HasValue&&CurrentTrial.Outcome=="Pending";}}
         void AfterResponse()
@@ -239,6 +246,7 @@ namespace AvatarStroop.Core
         }
         void CompleteBlock()
         {
+            CloseFallback(blockEnd,"block_end");
             if(CurrentTrial!=null&&CurrentTrial.Outcome=="Pending")FinishTrial("Censored",null,null,"fixed_duration_cutoff");
             Emit("block_completed","formal_start_seconds",N(FormalStartTime.Value),"deadline_seconds",N(blockEnd),
                 "actual_completion_poll_seconds",N(Now()),"duration_seconds",N(Configuration.BlockSeconds));
@@ -249,6 +257,7 @@ namespace AvatarStroop.Core
         {
             if(Phase!=PilotPhase.Formal&&!(Phase==PilotPhase.Countdown&&formalCountdown))throw new InvalidOperationException("No active formal block.");
             if(String.IsNullOrWhiteSpace(reason))throw new ArgumentException("Explicit interruption reason required.");
+            CloseFallback(Math.Min(Now(),blockEnd),"block_interrupted");
             if(CurrentTrial!=null&&CurrentTrial.Outcome=="Pending")FinishTrial("Interrupted",null,null,reason);
             Emit("block_interrupted","reason",reason,"original_retained","true");
             if(!retesting)
@@ -257,17 +266,6 @@ namespace AvatarStroop.Core
                 if(Configuration.AllowReplacement&&retestOffered.Add(plannedBlockPosition)){pendingRetests.Add(plannedBlockPosition);Emit("replacement_queued","replacement_at","task_end");}
             }
             CurrentTrial=null;restEnd=Now()+Configuration.MinimumRestSeconds;Move(PilotPhase.Rest);
-        }
-        public void SetLiveEyeAvailability(bool available,string reason=null)
-        {
-            double now=Now();
-            if(liveEyeAvailable!=available)
-            {
-                liveEyeAvailable=available;liveEyeReason=reason;
-                if(available){liveValidSince=now;liveInvalidSince=null;}else{liveInvalidSince=now;liveValidSince=null;}
-                Emit("eye_availability","required_for_live","true","available",B(available),"reason",reason??"");
-            }
-            Tick();
         }
         public void SubmitRating(int? value,string missingReason=null)
         {
@@ -307,6 +305,7 @@ namespace AvatarStroop.Core
         }
         void End(string reason)
         {
+            CloseFallback(Math.Min(Now(),blockEnd),"session_end");
             SetRecordingWindow(false);EndReason=reason;Move(PilotPhase.Ended);
             int completeOriginals=0,interruptedOriginals=0,completeReplacements=0;
             foreach(var e in events)
@@ -323,45 +322,48 @@ namespace AvatarStroop.Core
         void SetRecordingWindow(bool value)
         {if(formalRecordingWindow==value)return;formalRecordingWindow=value;Emit("eye_recording_window","open",B(value));}
 
+        void PrepareChunk(int chunk)
+        {
+            if(cachedChunkIndex==chunk)return;
+            int list=Configuration.ListIndices(Task)[plannedBlockPosition];
+            var stream=retesting?PilotStimulusStream.Replacement:PilotStimulusStream.Original;
+            uint seed=Configuration.StimulusSeed(Task,stream,chunk);
+            if(DirectionTask)directionListSeed=TrialPlans.MainListSeed(seed,list);
+            else cachedChunk=Task==PilotTask.VisualSearch?VisualSearchPlans.MainList(seed,list):TrialPlans.MainList(seed,list);
+            cachedChunkIndex=chunk;
+            Emit("stimulus_chunk","chunk_index",I(chunk),"chunk_seed",seed.ToString(CultureInfo.InvariantCulture),
+                "list_index",I(list),"planned_items","24");
+        }
+        static PilotDirection DirectionAt(uint seed,int index)
+        {
+            // Every group uses a separate permutation of the four quadrants.
+            var bank=TrialPlans.Practice(PilotConfiguration.Substream(seed,(uint)(index/4)),1);
+            var unique=new List<Colour>(4);
+            foreach(var item in bank)if(!unique.Contains(item.Ink))unique.Add(item.Ink);
+            return (PilotDirection)(int)unique[index%4];
+        }
         void CreateTrial(string stage)
         {
-            uint seed=Configuration.TaskSeed(Task);int index=stage=="formal"?trialIndex:stage=="tutorial"?tutorialIndex:examIndex;
+            int index=stage=="formal"?trialIndex:stage=="tutorial"?tutorialIndex:examIndex;
             Stimulus stimulus=null;PilotDirection? direction=null;
-            bool arrows=Task==PilotTask.SameDirection||Task==PilotTask.OppositeDirection;
-            if(arrows)
-            {
-                // Reuse the existing balanced colour-bank order as quadrant
-                // permutations. Each full four-arrow group contains all four.
-                int group=index/4;var bank=TrialPlans.Practice(unchecked(seed+(uint)group*0x9E3779B9u+(uint)(stage=="formal"?plannedBlockPosition:stage=="tutorial"?tutorialRound:ExamAttempt)),1);
-                var unique=new List<Colour>();foreach(var item in bank)if(!unique.Contains(item.Ink))unique.Add(item.Ink);
-                direction=(PilotDirection)(int)unique[index%4];
-            }
-            else if(stage=="tutorial")stimulus=Task==PilotTask.VisualSearch?VisualSearchPlans.Tutorial(seed,tutorialRound,index):TrialPlans.Tutorial(seed,tutorialRound,index);
+            if(stage=="formal")PrepareChunk(index/24);
+            if(DirectionTask)direction=stage=="formal"?DirectionAt(directionListSeed,index%24):DirectionAt(trainingSeed,index);
+            else if(stage=="tutorial")stimulus=Task==PilotTask.VisualSearch?VisualSearchPlans.Tutorial(trainingSeed,tutorialRound,index):TrialPlans.Tutorial(trainingSeed,tutorialRound,index);
             else if(stage=="practice_exam")stimulus=exam[index];
-            else
-            {
-                int chunk=index/24,list=Configuration.ListIndices(Task)[plannedBlockPosition];
-                if(cachedChunk==null||cachedChunkIndex!=chunk)
-                {
-                    uint chunkSeed=unchecked(seed+(uint)chunk*0xD1B54A35u+(retesting?0x94D049BBu:0));
-                    cachedChunk=Task==PilotTask.VisualSearch?VisualSearchPlans.MainList(chunkSeed,list):TrialPlans.MainList(chunkSeed,list);cachedChunkIndex=chunk;
-                    Emit("stimulus_chunk","chunk_index",I(chunk),"chunk_seed",chunkSeed.ToString(CultureInfo.InvariantCulture),"list_index",I(list),"planned_items","24");
-                }
-                stimulus=cachedChunk[index%24];
-            }
-            Colour? expected=arrows?(Colour?)(Colour)(((int)direction.Value+(Task==PilotTask.OppositeDirection?2:0))%4):
+            else stimulus=cachedChunk[index%24];
+            Colour? expected=direction.HasValue?(Colour?)(Colour)(((int)direction.Value+(Task==PilotTask.OppositeDirection?2:0))%4):
                 stimulus.IsVisualSearch?null:(Colour?)(Task==PilotTask.WordMeaning?stimulus.Word:stimulus.Ink);
-            string expectedText=arrows?((PilotDirection)(int)expected.Value).ToString():stimulus.IsVisualSearch?stimulus.VisualSearch.TargetLabel:expected.Value.ToString();
+            string expectedText=direction.HasValue?((PilotDirection)(int)expected.Value).ToString():stimulus.IsVisualSearch?stimulus.VisualSearch.TargetLabel:expected.Value.ToString();
             string scope=stage=="formal"?"b"+BlockIndex:stage=="tutorial"?"tutorial"+tutorialRound:"exam"+ExamAttempt;
             CurrentTrial=new PilotTrial {Id=Configuration.SessionId+"/t"+TaskIndex+"/"+scope+"/"+index,Index=index,LearningStage=stage,
                 Stimulus=stimulus,Direction=direction,ExpectedPad=expected,ExpectedAnswer=expectedText,Outcome="Pending",
                 PreviewEnds=Now()+(stimulus!=null&&stimulus.IsVisualSearch?VisualSearchTrial.TargetPreviewSeconds:0)};
             trials.Add(CurrentTrial);EmitTrial("trial_planned",CurrentTrial);
         }
-        void FinishTrial(string outcome,bool? correct,string response,string reason)
+        void FinishTrial(string outcome,bool? correct,string response,string reason,double? sampledAt=null)
         {
             var trial=CurrentTrial;trial.Outcome=outcome;trial.Correct=correct;trial.Response=response;
-            trial.ResponseTime=outcome=="Responded"?(double?)Now():null;
+            trial.ResponseTime=outcome=="Responded"?sampledAt??Now():(double?)null;
             EmitTrial("trial_ended",trial,"reason",reason??"","censored",B(outcome=="Censored"));
         }
         void EmitTrial(string kind,PilotTrial trial,params string[] extra)
@@ -387,6 +389,8 @@ namespace AvatarStroop.Core
                 {"block_index",I(Condition.HasValue?BlockIndex:-1)},{"original_block_index",I(OriginalBlockIndex)},{"block_attempt",I(BlockAttempt)},
                 {"is_retest",B(retesting)},{"exam_attempt",I(ExamAttempt)}};
             for(int i=0;i<pairs.Length;i+=2)f[pairs[i]]=pairs[i+1];
+            if(Condition==PilotCondition.Live&&(kind=="block_completed"||kind=="block_interrupted"||kind=="session_end"))
+                WriteLiveEyeSummary(f);
             var e=new PilotEvent(++nextEvent,Now(),kind,f);events.Add(e);if(EventRecorded!=null)EventRecorded(e);
         }
         double Now()

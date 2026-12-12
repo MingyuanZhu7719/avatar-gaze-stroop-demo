@@ -27,6 +27,38 @@ namespace AvatarStroop.Tests
         }
         static string Temp(){string p=Path.Combine(Path.GetTempPath(),"pilot-recording-test-"+Guid.NewGuid().ToString("N"));Directory.CreateDirectory(p);return p;}
         static PilotStudyAnalysis Read(string path){using(var input=File.OpenRead(path))return PilotStudyAnalysis.Read(input,CancellationToken.None);}
+        static List<Dictionary<string,string>> Table(string report,string table)
+        {
+            var result=new List<Dictionary<string,string>>();
+            using(var reader=File.OpenText(Path.Combine(Path.GetDirectoryName(report),table+".csv")))
+            {
+                var rows=new StudyDataReader.CsvRows(reader,CancellationToken.None);
+                var header=rows.Next();string[] row;
+                while((row=rows.Next())!=null)
+                {
+                    Check.Equal(header.Length,row.Length);
+                    var fields=new Dictionary<string,string>();
+                    for(int i=0;i<header.Length;i++)fields.Add(header[i],row[i]);
+                    result.Add(fields);
+                }
+            }
+            return result;
+        }
+        static string RecordedBlocks(string temp,string session,params string[] conditions)
+        {
+            using(var r=new PilotSessionRecorder(temp,"P001",session))
+            {
+                int i=0;
+                foreach(string condition in conditions)
+                {
+                    var f=TrialFields("t"+i);
+                    f["session_id"]=session;f["condition"]=condition;
+                    f["block_index"]=f["original_block_index"]=(i++).ToString();
+                    Trial(r,f);r.RecordObservation(2,"block_completed",f);
+                }
+                Check.True(r.Complete("Completed"));return r.FilePath;
+            }
+        }
         sealed class Client:IViveProEyeClient
         {
             readonly Queue<ViveProEyePoll> values=new Queue<ViveProEyePoll>();
@@ -188,7 +220,146 @@ namespace AvatarStroop.Tests
                         r.RecordObservation(4,"rating",Fields("task","InkColour","condition","Yoked","item","contingency","value","","missing_reason","CannotJudge"));r.Complete("Completed");}
                     string report=StudyAnalysisFiles.Run(new[]{path},Path.Combine(temp,"reports"),null,CancellationToken.None);
                     string directory=Path.GetDirectoryName(report);Check.True(File.ReadAllText(Path.Combine(directory,"contrasts.csv")).Contains("-0.25"));
+                    Check.Equal("legacy_unknown",Table(report,"contrasts").Single()["live_degraded"]);
                     string ratings=File.ReadAllText(Path.Combine(directory,"ratings.csv"));Check.True(ratings.Contains("NotApplicableNoAvatar")&&ratings.Contains("CannotJudge"));
+                }finally{Directory.Delete(temp,true);}
+            });
+            suite.Run("pilot never pairs complementary sessions, even with the same participant and task",()=>{
+                string temp=Temp();try{
+                    var live=RecordedBlocks(temp,"single-live","Live");var yoked=RecordedBlocks(temp,"single-yoked","Yoked");
+                    var complete=RecordedBlocks(temp,"intact","Live","Yoked");
+                    string report=StudyAnalysisFiles.Run(new[]{live,yoked,complete},temp,null,CancellationToken.None);
+                    var rows=Table(report,"contrasts");Check.Equal(3,rows.Count);
+                    Check.True(rows.All(x=>x["participant_task_sessions_in_export"]=="3"));
+                    Check.True(rows.Where(x=>x["session_id"]!="intact").All(x=>x["live_minus_yoked_rt_seconds"]==""&&x["flags"]!=""));
+                    Check.Equal("0",rows.Single(x=>x["session_id"]=="intact")["live_minus_yoked_rt_seconds"]);
+                    var copy=Path.Combine(temp,"copy.csv");File.Copy(live,copy);
+                    Check.Throws<InvalidDataException>(()=>StudyAnalysisFiles.Run(new[]{live,copy},temp,null,CancellationToken.None));
+                }finally{Directory.Delete(temp,true);}
+            });
+            suite.Run("pilot duplicate originals cannot produce a pair or primary trials",()=>{
+                string temp=Temp();try{
+                    var path=RecordedBlocks(temp,"ambiguous","Live","Live","Yoked");
+                    var report=StudyAnalysisFiles.Run(new[]{path},temp,null,CancellationToken.None);
+                    var pair=Table(report,"contrasts").Single();
+                    Check.True(pair["flags"].Contains("ambiguous_original")&&pair["live_minus_yoked_rt_seconds"]=="");
+                    Check.True(Table(report,"trials").Where(x=>x["condition"]=="Live").All(x=>x["rt_included"]=="false"));
+                }finally{Directory.Delete(temp,true);}
+            });
+            suite.Run("pilot degradation preserves descriptive responses but excludes the entire Live block from pairing",()=>{
+                string temp=Temp();try{
+                    var config=Enumerable.Range(0,4).Select(slot=>new PilotConfiguration("P001",slot,new[]{PilotTask.InkColour},blockSeconds:5,sessionId:"unit-session"))
+                        .Single(c=>c.Conditions(PilotTask.InkColour)[0]==PilotCondition.Live);
+                    var clock=new ManualClock();var session=new PilotSession(config,clock);
+                    session.BeginTutorial();session.RequestExam();session.BeginExam();clock.Advance(5);session.Tick();
+                    Action answer=()=>{session.MarkPresented(session.CurrentTrial.Id);clock.Advance(.25);Check.True(session.SubmitPad(session.CurrentTrial.ExpectedPad.Value));};
+                    for(int i=0;i<10;i++)answer();session.Continue();
+                    Check.True(session.Condition==PilotCondition.Live);session.SetLiveEyeAvailability(true);
+                    session.BeginBlock();clock.Advance(5);session.Tick();answer();
+                    session.SetLiveEyeAvailability(false,"operator_eye_unavailable");clock.Advance(1.5);session.SetLiveEyeAvailability(true);
+                    answer();clock.Advance(3);session.Tick();clock.Advance(6);session.Tick();
+                    while(session.Phase==PilotPhase.Questionnaire)session.SubmitRating(3);
+                    clock.Advance(30);session.Continue();Check.True(session.Condition==PilotCondition.Yoked);
+                    session.BeginBlock();clock.Advance(5);session.Tick();answer();clock.Advance(5);session.Tick();session.Withdraw();
+                    string path;using(var r=new PilotSessionRecorder(temp,"P001","unit-session"))
+                    {
+                        path=r.FilePath;foreach(var e in session.Events)Check.True(r.RecordEvent(e));
+                        var sample=TrialFields("sample");sample["eye_valid"]="false";Check.True(r.RecordEye(12,sample));
+                        sample["phase"]="Rest";Check.True(r.RecordEye(19,sample));
+                        Check.True(r.Complete(session.EndReason));
+                    }
+                    var report=StudyAnalysisFiles.Run(new[]{path},temp,null,CancellationToken.None);
+                    var pair=Table(report,"contrasts").Single();Check.True(pair["flags"].Contains("live_degraded"));
+                    Check.Equal("",pair["live_minus_yoked_rt_seconds"]);Check.Equal("0.25",pair["yoked_rt_median_seconds"]);
+                    var audit=Table(report,"block_audit");Check.Equal(4,audit.Count);Check.Equal(2,audit.Count(x=>x["status"]=="not_reached"));
+                    var live=audit.Single(x=>x["condition"]=="Live");Check.Equal("true",live["live_degraded"]);
+                    Check.Equal("1.5",live["live_degraded_seconds"]);Check.Equal("1",live["live_fallback_episodes"]);
+                    Check.Equal("operator_eye_unavailable",live["live_formal_loss_reasons"]);
+                    Check.Equal("1",live["invalid_eye_rows"]);Check.Equal("1",live["participant_formal_eye_rows"]);
+                    Check.Equal("contingency-stimuli-v2",live["stimulus_version"]);
+                    var responses=Table(report,"trials").Where(x=>x["condition"]=="Live"&&x["outcome"]=="Responded").ToArray();
+                    Check.Equal(2,responses.Length);Check.True(responses.All(x=>x["rt_included"]=="false"&&x["block_exclusions"]=="live_degraded"));
+                    Check.True(Table(report,"blocks").Any(x=>x["condition"]=="Live"&&x["primary_original_only"]=="false"&&x["correct_rt_median_seconds"]=="0.25"));
+                }finally{Directory.Delete(temp,true);}
+            });
+            suite.Run("pilot countdown interruptions and queued replacements are audited without trials",()=>{
+                string temp=Temp();try{
+                    string path;using(var r=new PilotSessionRecorder(temp,"P001","unit-session"))
+                    {
+                        path=r.FilePath;
+                        var f=TrialFields("");f["phase"]="Countdown";f["reason"]="headset_or_focus_unavailable";
+                        r.RecordObservation(1,"formal_countdown",f);r.RecordObservation(2,"block_interrupted",f);
+                        r.RecordObservation(2,"replacement_queued",f);Check.True(r.Complete("Withdrawn"));
+                    }
+                    string report=StudyAnalysisFiles.Run(new[]{path},temp,null,CancellationToken.None);
+                    var rows=Table(report,"block_audit");Check.Equal(2,rows.Count);
+                    Check.Equal("false",rows.Single(x=>x["status"]=="interrupted")["formal_started"]);
+                    Check.Equal("true",rows.Single(x=>x["status"]=="queued_only")["is_retest"]);
+                }finally{Directory.Delete(temp,true);}
+            });
+            suite.Run("pilot all four recorded conditions produce one session pair and a replacement cannot fill an interrupted original",()=>{
+                string temp=Temp();try{
+                    foreach(bool interrupt in new[]{false,true})
+                    {
+                        var clock=new ManualClock();var config=new PilotConfiguration("P001",0,new[]{PilotTask.InkColour},blockSeconds:3);
+                        var s=new PilotSession(config,clock);s.BeginTutorial();s.RequestExam();s.BeginExam();clock.Advance(5);s.Tick();
+                        Action answer=()=>{s.MarkPresented(s.CurrentTrial.Id);clock.Advance(s.Condition==PilotCondition.Live?.5:.25);
+                            Check.True(s.SubmitPad(s.CurrentTrial.ExpectedPad.Value));};
+                        for(int i=0;i<10;i++)answer();s.Continue();
+                        for(int i=0;i<5&&s.Phase!=PilotPhase.Ended;i++)
+                        {
+                            s.SetLiveEyeAvailability(true);clock.Advance(3);s.BeginBlock();clock.Advance(5);s.Tick();answer();
+                            if(interrupt&&s.Condition==PilotCondition.Live&&!s.IsRetest)s.InterruptBlock("operator_pose_expired_300ms");
+                            else
+                            {
+                                clock.Advance(3);s.Tick();clock.Advance(6);s.Tick();
+                                while(s.Phase==PilotPhase.Questionnaire)s.SubmitRating(3);
+                            }
+                            if(s.Phase==PilotPhase.Rest){clock.Advance(30);s.Continue();}
+                        }
+                        Check.Equal("Completed",s.EndReason);
+                        string path;using(var r=new PilotSessionRecorder(temp,config.ParticipantId,config.SessionId))
+                        {
+                            path=r.FilePath;foreach(var e in s.Events)Check.True(r.RecordEvent(e));Check.True(r.Complete(s.EndReason));
+                        }
+                        var report=StudyAnalysisFiles.Run(new[]{path},temp,null,CancellationToken.None);
+                        var audit=Table(report,"block_audit");
+                        Check.Equal(4,audit.Count(x=>x["scheduled_original"]=="true"));
+                        Check.Equal(4,audit.Count(x=>x["status"]=="completed"));
+                        Check.Equal(interrupt?3:4,audit.Count(x=>x["primary_original_only"]=="true"));
+                        if(interrupt)Check.Equal("true",audit.Single(x=>x["is_retest"]=="true")["replacement_queued"]);
+                        var pair=Table(report,"contrasts").Single();
+                        Check.Equal(interrupt?"":"0.25",pair["live_minus_yoked_rt_seconds"]);
+                        Check.Equal(interrupt,pair["flags"]!="");
+                    }
+                }finally{Directory.Delete(temp,true);}
+            });
+            suite.Run("pilot Live brief fallback stays eligible and degraded declaration missing under new policy is excluded",()=>{
+                string temp=Temp();try{
+                    foreach(bool declared in new[]{true,false})
+                    {
+                        string path;using(var r=new PilotSessionRecorder(Path.Combine(temp,declared.ToString()),"P001","unit-session"))
+                        {
+                            path=r.FilePath;r.RecordObservation(0,"session_created",Fields("live_eye_policy","head_forward_on_loss_v1"));
+                            var f=TrialFields("live");Trial(r,f);f["live_fallback_seconds"]="0.1";if(declared)f["live_degraded"]="false";
+                            r.RecordObservation(2,"block_completed",f);Check.True(r.Complete("Completed"));
+                        }
+                        var trial=Read(path).Trials.Single();Check.Equal(declared,trial.RtIncluded);
+                    }
+                }finally{Directory.Delete(temp,true);}
+            });
+            suite.Run("pilot block terminals with mismatched condition or enrollment slot cannot validate trials",()=>{
+                string temp=Temp();try{
+                    foreach(string field in new[]{"condition","enrollment_slot"})
+                    {
+                        string path;using(var r=new PilotSessionRecorder(Path.Combine(temp,field),"P001","unit-session"))
+                        {
+                            path=r.FilePath;r.RecordObservation(0,"session_created",Fields("enrollment_slot","0"));
+                            var f=TrialFields("live");Trial(r,f);f[field]=field=="condition"?"Yoked":"1";
+                            r.RecordObservation(2,"block_completed",f);Check.True(r.Complete("Completed"));
+                        }
+                        Check.True(!Read(path).Trials.Single().RtIncluded);
+                    }
                 }finally{Directory.Delete(temp,true);}
             });
         }

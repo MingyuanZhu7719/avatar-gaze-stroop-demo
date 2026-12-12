@@ -39,10 +39,20 @@ namespace AvatarStroop.Unity.Editor
         static Transform Named(WorldSpaceExperimentView view,string name)
         {return view.GetComponentsInChildren<Transform>(true).FirstOrDefault(x=>x.name==name);}
         static string VisibleText(WorldSpaceExperimentView view)
-        {return String.Join("\n",view.GetComponentsInChildren<TextMesh>(true).Where(x=>x.gameObject.activeInHierarchy&&x.GetComponent<Renderer>().enabled).Select(x=>x.text));}
+        {
+            // Participant prompts are world fixed. The operator strip follows
+            // the camera, which is deliberately outside the classroom root.
+            var labels=view.GetComponentsInChildren<TextMesh>(true).Union(view.PilotCamera.GetComponentsInChildren<TextMesh>(true));
+            return String.Join("\n",labels.Where(x=>x.gameObject.activeInHierarchy&&x.GetComponent<Renderer>().enabled).Select(x=>x.text));
+        }
         static void Readable(WorldSpaceExperimentView view,string field,double minimumPixels)
         {
             var label=(TextMesh)typeof(WorldSpaceExperimentView).GetField(field,BindingFlags.Instance|BindingFlags.NonPublic).GetValue(view);
+            Readable(view,label,minimumPixels);
+        }
+        static void Readable(WorldSpaceExperimentView view,TextMesh label,double minimumPixels)
+        {
+            string field=label.name;
             var renderer=label.GetComponent<Renderer>();
             Require(label.gameObject.activeInHierarchy&&renderer.enabled&&label.text.Length>0,field+" is not visible");
             var bounds=renderer.localBounds;float min=Single.PositiveInfinity,max=Single.NegativeInfinity;
@@ -67,6 +77,9 @@ namespace AvatarStroop.Unity.Editor
                 image.ReadPixels(new Rect(0,0,1100,720),0,0);image.Apply();
                 File.WriteAllBytes(Path.Combine(output,name+".png"),image.EncodeToPNG());
                 Require(view.PilotRenderedTrialId==null,"offscreen render must not admit a participant response");
+                var shown=VisibleText(view);
+                foreach(string forbidden in new[]{"Yoked","NoAvatar","SustainedGaze","Live WoZ","P999","see owner/log"})
+                    Require(!shown.Contains(forbidden),name+" leaked "+forbidden);
             }
             finally
             {camera.targetTexture=null;RenderTexture.active=previous;UnityEngine.Object.DestroyImmediate(image);UnityEngine.Object.DestroyImmediate(target);}
@@ -83,6 +96,64 @@ namespace AvatarStroop.Unity.Editor
                 session.SubmitSearch(correct?layout.TargetId:layout.Items.First(x=>x.Id!=layout.TargetId).Id);
             }
             else session.SubmitPad(correct?session.CurrentTrial.ExpectedPad.Value:(Colour)(((int)session.CurrentTrial.ExpectedPad.Value+1)%4));
+        }
+        static void PilotNavigation()
+        {
+            var view=View();
+            for(int i=0;i<2;i++)
+            {
+                view.ShowPilotRecordingChoice(i);
+                Render(view,"recording-choice-"+(i+1));
+                string choice=VisibleText(view).Replace("\n"," ");
+                Require(choice.Contains("Choice "+(i+1)+" of 2")&&choice.Contains("Trigger: agree")&&
+                    choice.Contains("Menu: decline"),"ambiguous recording response");
+                Require(choice.Contains(i==0?"Save your anonymous task responses locally?":
+                    "Record gaze during formal blocks and share head/gaze with the observer during Live?"),"recording scope changed");
+                Readable(view,"phaseText",19);Readable(view,"messageText",19);Readable(view,"previewInputText",17);
+            }
+            view.SetPilotNotice(null,null);
+            var clock=new Clock();
+            var config=Enumerable.Range(0,12).Select(slot=>new PilotConfiguration("P999",slot,
+                new[]{PilotTask.OppositeDirection},blockSeconds:2)).First(c=>c.Conditions(PilotTask.OppositeDirection)[0]==PilotCondition.NoAvatar);
+            var session=new PilotSession(config,clock);
+            session.BeginTutorial();
+            for(int attempt=0;attempt<2;attempt++)
+            {
+                Answer(session,clock);session.RequestExam();view.ApplyPilotSession(session,3,0);
+                Require(VisibleText(view).Contains("Practice exam")&&!VisibleText(view).Contains("Correct answer"),"exam ready shows tutorial feedback");
+                if(attempt==0)Render(view,"exam-ready");
+                session.BeginExam();clock.Now+=5;session.Tick();
+                for(int i=0;i<10;i++)
+                {
+                    view.ApplyPilotSession(session,3,0);
+                    Require(view.PilotTrialVisible&&!VisibleText(view).Contains("Correct answer"),"exam leaked feedback or hid a trial");
+                    Answer(session,clock,i<7+attempt);
+                }
+                view.ApplyPilotSession(session,3,0);
+                Require(VisibleText(view).Contains((7+attempt)+" of 10 correct"),"exam score is missing");
+                if(attempt==0)Render(view,"exam-retry");
+                session.Continue();
+                Require(session.Phase==(attempt==0?PilotPhase.Tutorial:PilotPhase.BlockReady),"exam retry boundary changed");
+            }
+            view.ApplyPilotSession(session,3,0);Render(view,"block-ready");
+            Require(VisibleText(view).Contains("Release all buttons.")&&!VisibleText(view).Contains("Pull the trigger"),"participant asked to start researcher-controlled block");
+            session.BeginBlock();view.ApplyPilotSession(session,3,0);Render(view,"block-countdown");
+            Require(VisibleText(view).Contains("Block starts in"),"formal countdown mistaken for practice");
+            clock.Now+=5;session.Tick();clock.Now+=2;session.Tick();clock.Now+=6;session.Tick();
+            int ordinal=0;
+            while(session.Phase==PilotPhase.Questionnaire)
+            {
+                ordinal++;view.ApplyPilotSession(session,3,0);
+                Require(VisibleText(view).Contains("Item "+ordinal)&&!VisibleText(view).Contains("cannot judge"),
+                    "skipped item exposed or counted");
+                session.SubmitRating(3);
+            }
+            Require(ordinal==5&&session.Phase==PilotPhase.Rest,"no-avatar questionnaire length changed");
+            view.ApplyPilotSession(session,3,0);Render(view,"rest-locked");
+            Require(!VisibleText(view).Contains("Pull the trigger")&&!Named(view,"PilotRatingScale").gameObject.activeInHierarchy,
+                "rest opened early or retained rating controls");
+            clock.Now+=config.MinimumRestSeconds;view.ApplyPilotSession(session,3,0);Render(view,"rest-ready");
+            Require(VisibleText(view).Contains("Pull the trigger"),"rest release cue missing");
         }
 #if STROOP_XR_PREVIEW
         static void Set(object owner,string name,object value)
@@ -201,6 +272,7 @@ namespace AvatarStroop.Unity.Editor
             if(SystemInfo.graphicsDeviceType==GraphicsDeviceType.Null||GraphicsSettings.currentRenderPipeline!=null)
                 throw new InvalidOperationException("Use the built-in graphics pipeline without -nographics.");
             Directory.CreateDirectory(output);checks=0;
+            PilotNavigation();
 #if STROOP_XR_PREVIEW
             PilotPreparation();
 #endif
@@ -234,14 +306,21 @@ namespace AvatarStroop.Unity.Editor
                     Render(view,task.ToString().ToLowerInvariant());
                 }
                 Require(!VisibleText(view).Contains("Yoked")&&!VisibleText(view).Contains("Live WoZ"),"participant display exposes the manipulation");
+                Answer(session,clock,false);view.ApplyPilotSession(session,3,0);
+                Require(VisibleText(view).Replace("\n"," ").Contains("Correct answer: "+session.CurrentTrial.ExpectedAnswer),
+                    task+" tutorial answer differs from scored response");
+                Require(!Named(view,"ViveControllerLegend").gameObject.activeInHierarchy,"tutorial feedback retained colour legend");
+                Readable(view,"messageText",17);
             }
             {
                 var view=View();var clock=new Clock();var session=Session(clock,PilotTask.InkColour,false);session.BeginTutorial();
                 Answer(session,clock,false);view.ApplyPilotSession(session,3,0);
                 Require(Named(view,"TutorialAnswerMark").gameObject.activeInHierarchy,"incorrect feedback mark missing");
                 Require(VisibleText(view).Contains("Correct answer"),"incorrect response omits the correct answer");Render(view,"tutorial-incorrect");
-                Readable(view,"messageText",17);Readable(view,"previewInputText",17);Readable(view,"previewStatusText",17);
+                Require(VisibleText(view).Contains("> Continue tutorial"),"tutorial selection missing");
+                Readable(view,"messageText",17);Readable(view,"previewInputText",17);Readable(view,"provisionalText",17);Readable(view,"previewStatusText",17);
                 session.Continue();Answer(session,clock,true);view.ApplyPilotSession(session,3,1);Render(view,"tutorial-correct");
+                Require(VisibleText(view).Contains("> Start practice exam"),"practice exam selection missing");
                 session.RequestExam();session.BeginExam();view.ApplyPilotSession(session,3,0);Render(view,"exam-countdown");
                 Require(Named(view,"PhaseRemainingSeconds").GetComponent<TextMesh>().text=="5","exam countdown is not five seconds");
                 clock.Now+=5;session.Tick();for(int i=0;i<10;i++)Answer(session,clock);
@@ -254,12 +333,25 @@ namespace AvatarStroop.Unity.Editor
                 Require(view.AvatarRoot.gameObject.activeInHierarchy&&!view.HeadHeld&&!view.EyesHeld,"valid avatar pose failed");
                 view.ApplyPilotAvatar(new Vec3(p.x,p.y,p.z),new Rotation(q.x,q.y,q.z,q.w),new Vec3(0,0,0),true,false,true);
                 Require(view.AvatarRoot.gameObject.activeInHierarchy&&!view.HeadHeld&&view.EyesHeld,"eye loss hides valid head");
+                Require(!view.PilotAvatarGazeValid&&Vector3.Dot(view.PilotAvatarGazeDirection,view.PilotAvatarHeadForward)>.9999f,
+                    "missing gaze should use the head axis without claiming measured gaze");
                 clock.Now+=2;session.Tick();view.ApplyPilotSession(session,3,0);Render(view,"block-fireworks");
                 Require(Named(view,"GentleCompletionFireworks").gameObject.activeInHierarchy,"block fireworks are hidden");
                 clock.Now+=6;session.Tick();view.ApplyPilotSession(session,3,0);Render(view,"questionnaire");
                 while(session.Phase==PilotPhase.Questionnaire)
                 {
-                    view.ApplyPilotSession(session,3,0);Render(view,"questionnaire-"+(session.QuestionIndex+1));
+                    int rating=1+session.QuestionIndex%5;
+                    view.ApplyPilotSession(session,rating,0);Render(view,"questionnaire-"+(session.QuestionIndex+1));
+                    var shown=VisibleText(view);
+                    Require(shown.Replace("\n"," ").Contains(session.QuestionText),"questionnaire item changed or truncated");
+                    Require(shown.Contains("Pad up +1 / down -1")&&shown.Contains("1 = strongly disagree")&&shown.Contains("5 = strongly agree"),
+                        "questionnaire scale or step direction changed");
+                    for(int digit=1;digit<=5;digit++)
+                    {
+                        var label=Named(view,"PilotRating"+digit).GetComponent<TextMesh>();
+                        Require(label.text==(digit==rating?"["+digit+"]":digit.ToString()),"wrong highlighted rating");
+                        Readable(view,label,17);
+                    }
                     Require(VisibleText(view).Contains("Menu: cannot judge")== (session.QuestionIndex==3),"cannot-judge action visibility mismatches the item");
                     Readable(view,"messageText",20);Readable(view,"previewStatusText",17);Readable(view,"previewInputText",17);
                     session.SubmitRating(3);
@@ -283,10 +375,16 @@ namespace AvatarStroop.Unity.Editor
                 view.ApplyPilotAvatar(new Vec3(-.5,1.6,0),Rotation.Identity,new Vec3(0,0,1),true,true,true);
                 Require(!Named(view,"Stimulus").gameObject.activeInHierarchy,"observer can see stimulus");
                 Require(!view.PilotTrialVisible,"observer is allowed to respond");Render(view,"observer-blind-view");
+                Require(VisibleText(view).Contains("Block in progress")&&!VisibleText(view).Contains("InkColour"),"operator status leaked a task or omitted the phase");
                 Readable(view,"phaseText",17);Readable(view,"messageText",17);
                 view.SetPilotOperatorState(new PilotPeerFrame{Phase="Formal",Task="VisualSearch",SharePose=false});
                 view.ApplyPilotAvatar(new Vec3(),Rotation.Identity,new Vec3(),false,false,false);
                 Require(!view.AvatarRoot.gameObject.activeInHierarchy,"no-avatar monitor shows live participant");Render(view,"observer-status-only");
+                Require(VisibleText(view).Contains("Status only.")&&!VisibleText(view).Contains("VisualSearch"),"operator cannot distinguish status-only view");
+                view.SetPilotOperatorState(new PilotPeerFrame{Phase="PrivatePayload",Condition="Yoked"});
+                Require(!VisibleText(view).Contains("PrivatePayload")&&VisibleText(view).Contains("Waiting for status"),"unknown network phase printed verbatim");
+                view.SetPilotOperatorState(null);
+                Require(!VisibleText(view).Contains("Observe naturally."),"expired observer prompt remained live");
             }
 #if STROOP_XR_PREVIEW
             PilotLifecycle();

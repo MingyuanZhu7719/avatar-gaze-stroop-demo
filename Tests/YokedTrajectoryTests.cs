@@ -141,6 +141,29 @@ namespace AvatarStroop.Tests
                 }
                 finally { CultureInfo.CurrentCulture = culture; if (File.Exists(path)) File.Delete(path); }
             });
+            suite.Run("Yoked interrupted near the deadline drains rows but never becomes a usable clip", () => {
+                foreach (bool interrupted in new[] { true, false })
+                {
+                    string path = Temp();
+                    try
+                    {
+                        using (var writer = new YokedTrajectoryRecorder(path, Metadata()))
+                        {
+                            // All numeric coverage checks pass, even for a late interruption.
+                            for (int i = 0; i < 4; i++) Check.True(writer.TryAppend(Sample(i, i * .25)));
+                            if (interrupted) writer.RequestAbort();
+                            else writer.RequestComplete();
+                            Check.True(!writer.TryAppend(Sample(4, .9)));
+                            Check.True(System.Threading.SpinWait.SpinUntil(() => writer.WorkerExited, 5000));
+                            Check.Equal(4, writer.WrittenCount);
+                            Check.Equal(!interrupted, writer.Completed);
+                        }
+                        if (interrupted) Check.Throws<InvalidDataException>(() => YokedTrajectoryFile.Load(path));
+                        else YokedTrajectoryFile.Load(path).ValidatePilotSource();
+                    }
+                    finally { if (File.Exists(path)) File.Delete(path); }
+                }
+            });
             suite.Run("Yoked disposed or empty recordings cannot be replayed", () => {
                 string aborted = Temp(), empty = Temp();
                 try

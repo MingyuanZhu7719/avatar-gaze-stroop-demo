@@ -35,7 +35,8 @@ class ContingencyPilotBuildOptionsTests(unittest.TestCase):
         self.assertEqual(build.PILOT_PROTOCOL, manifest["protocol"])
         self.assertEqual(build.PILOT_PROTOCOL, intent["protocol"])
         self.assertEqual("Vive-Study - Contingency Pilot", manifest["product_name"])
-        self.assertEqual("3.0.0", manifest["product_version"])
+        self.assertEqual("3.2.0", manifest["product_version"])
+        self.assertEqual("contingency-pilot-v1", manifest["protocol"])
         self.assertEqual(["InkColour", "WordMeaning", "SameDirection", "OppositeDirection", "VisualSearch"], manifest["available_tasks"])
         self.assertEqual(["Live", "Yoked", "SustainedGaze", "NoAvatar"], manifest["available_conditions"])
         for field in ("hardware_validated", "recording_default", "network_default", "protocol_frozen"):
@@ -55,8 +56,16 @@ class ContingencyPilotBuildOptionsTests(unittest.TestCase):
 
     def test_pilot_guide_states_actual_tasks_recording_boundaries_and_pending_acceptance(self):
         guide = build.start_here_text(guide="SYNTHETIC PILOT GUIDE", pilot=True)
-        for text in ("3.0.0", "Participant or Observer", "same direction", "opposite direction", "formal windows", "independently acquired source clip", "contingency-pilot.enabled", "acceptance", "pending"):
+        for text in ("3.2.0", "contingency-pilot-v1", "Operator PC", "Participant PC", "Study", "Source library",
+                     "Ink colour", "Word meaning", "Same direction", "Opposite direction", "Visual search",
+                     "Live WoZ", "Yoked replay", "sustained gaze", "no avatar",
+                     "formal windows", "independently acquired source clip", "contingency-pilot.enabled",
+                     "starts no XR view, task, network connection or recording", "acceptance", "pending"):
             self.assertIn(text, guide)
+        steps = ("Eye tools", "Create room", "Set up session", "Tasks", "Browse", "Review", "Join room",
+                 "Confirm participant", "Start headset", "Begin block", "Details", "Withdraw", "Closed", "Open CSV")
+        offsets = [guide.index(step) for step in steps]
+        self.assertEqual(sorted(offsets), offsets)
         self.assertTrue(guide.endswith("SYNTHETIC PILOT GUIDE"))
 
     def test_new_editor_action_uses_explicit_pilot_environment_and_own_completion_marker(self):
@@ -143,7 +152,7 @@ class ContingencyPilotBuildOptionsTests(unittest.TestCase):
         self.assertEqual(1, source.count("BuildPipeline.BuildPlayer("))
         self.assertIn("Require(intent.contingency_pilot==pilot", source)
         self.assertIn('pilot?"Vive-Study - Contingency Pilot"', source)
-        self.assertIn('if(pilot)PlayerSettings.bundleVersion="3.0.0";', source)
+        self.assertIn(f'if(pilot)PlayerSettings.bundleVersion="{build.PILOT_PRODUCT_VERSION}";', source)
         self.assertIn("else if(participant)PlayerSettings.bundleVersion=SessionConfiguration.ParticipantBuildVersion;", source)
         self.assertLess(source.index("result.summary.result==BuildResult.Succeeded"), source.index('"contingency-pilot.enabled"'))
         self.assertIn('Path.Combine(Path.GetDirectoryName(executable),"contingency-pilot.enabled"),PilotConfiguration.Version', source)

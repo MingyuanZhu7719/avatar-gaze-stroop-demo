@@ -16,13 +16,14 @@ namespace AvatarStroop.Tests
         {return new PilotPeerFrame{Sequence=1,SentAt=10,ReceivedAt=20,StateKey="pilot-session:2:7",Task="InkColour",Phase="Formal",Condition="Live",
             SharePose=true,HeadValid=true,EyeValid=true,Position=new Vec3(.1,1.6,2),HeadRotation=Rotation.Identity,EyeDirection=new Vec3(0,0,1)};}
         static byte[] Raw(string key="pilot:0:0",string task="InkColour",string phase="Formal",string condition="Live",byte share=1,byte head=1,byte eye=1,
-            double x=0,double qw=1,double gazeZ=1)
+            double x=0,double qw=1,double gazeZ=1,byte echo=0,long sequence=0,double sentAt=0)
         {
             using(var ms=new MemoryStream())using(var w=new BinaryWriter(ms,Encoding.UTF8))
             {
-                w.Write(0x31545043);w.Write(1L);w.Write(10.0);w.Write(key);w.Write(task);w.Write(phase);w.Write(condition);
+                w.Write(0x32545043);w.Write(1L);w.Write(10.0);w.Write(key);w.Write(task);w.Write(phase);w.Write(condition);
                 w.Write(share);w.Write(head);w.Write(eye);
-                if(share!=0){w.Write(x);w.Write(1.6);w.Write(0.0);w.Write(0.0);w.Write(0.0);w.Write(0.0);w.Write(qw);w.Write(0.0);w.Write(0.0);w.Write(gazeZ);}
+                if(share!=0){w.Write(x);w.Write(1.6);w.Write(0.0);w.Write(0.0);w.Write(0.0);w.Write(0.0);w.Write(qw);w.Write(0.0);w.Write(0.0);w.Write(gazeZ);w.Write(echo);}
+                if(echo!=0){w.Write(sequence);w.Write(sentAt);}
                 return ms.ToArray();
             }
         }
@@ -79,15 +80,71 @@ namespace AvatarStroop.Tests
                 foreach(double age in new[]{.301,.75,Double.PositiveInfinity,Double.NaN,0,-1})Check.True(!PilotWozLink.PoseCurrent(frame,frame.StateKey,20.1,age));
                 frame.HeadValid=false;Check.True(!PilotWozLink.PoseCurrent(frame,frame.StateKey,20.1,.3));
             });
+            suite.Run("Pilot pose echo measures application round trip on participant clock only",()=>{
+                var sent=new PilotPoseEcho();var participant=Frame();sent.Sent(participant);
+                var reply=Frame();reply.Task="";reply.Sequence=98;reply.SentAt=20.03;
+                PilotPoseEcho.Prepare(reply,participant);
+                var bytes=PilotWozLink.Encode(reply);PilotPeerFrame decoded;
+                Check.True(PilotWozLink.TryDecode(bytes,bytes.Length,out decoded));
+                Check.Equal(1L,decoded.EchoSequence.Value);Check.Equal(10.0,decoded.EchoSentAt.Value);
+                Check.True(!decoded.ApplicationRoundTripSeconds.HasValue);
+                decoded.ReceivedAt=10.24;sent.Match(decoded);Check.Near(.24,decoded.ApplicationRoundTripSeconds.Value);
+                Check.Equal(98L,decoded.Sequence);Check.Near(20.03,decoded.SentAt);
+                PilotPoseEcho.Prepare(decoded,null);
+                Check.True(!decoded.EchoSequence.HasValue&&!decoded.EchoSentAt.HasValue&&!decoded.ApplicationRoundTripSeconds.HasValue);
+            });
+            suite.Run("Pilot echo cannot cross status, epoch, phase or head freshness boundaries",()=>{
+                foreach(var change in new Action<PilotPeerFrame>[] {
+                    f=>f.StateKey="pilot-session:2:8",f=>f.Task="VisualSearch",f=>f.Phase="Countdown",
+                    f=>f.HeadValid=false,f=>f.SharePose=false,f=>f.ReceivedAt=19.69,f=>f.ReceivedAt=20.1})
+                {
+                    var participant=Frame();var reply=Frame();reply.SentAt=20;
+                    PilotPoseEcho.Prepare(reply,participant);Check.True(reply.EchoSequence.HasValue);
+                    change(participant);PilotPoseEcho.Prepare(reply,participant);Check.True(!reply.EchoSequence.HasValue);
+                }
+                var status=Frame();status.SentAt=20;PilotPoseEcho.Prepare(status,Frame());
+                status.SharePose=false;status.Condition="NoAvatar";PilotPoseEcho.Prepare(status,Frame());
+                Check.True(!status.EchoSequence.HasValue&&!status.EchoSentAt.HasValue);
+                Check.True(Decode(PilotWozLink.Encode(status)));
+            });
+            suite.Run("Pilot echoes require a verified local send and ignore expired receipts",()=>{
+                foreach(var change in new Action<PilotPeerFrame>[] {
+                    f=>f.EchoSequence=2,f=>f.EchoSentAt=9.99,f=>f.ReceivedAt=9.9,
+                    f=>f.StateKey="new-block",f=>f.Phase="BlockReady"})
+                {
+                    var sent=new PilotPoseEcho();var participant=Frame();sent.Sent(participant);
+                    var reply=Frame();reply.SentAt=20;PilotPoseEcho.Prepare(reply,participant);change(reply);
+                    sent.Match(reply);Check.True(!reply.EchoSequence.HasValue&&!reply.ApplicationRoundTripSeconds.HasValue);
+                    Check.True(reply.HeadValid&&reply.EyeValid);
+                }
+                foreach(bool status in new[]{true,false})
+                {
+                    var sent=new PilotPoseEcho();var participant=Frame();sent.Sent(participant);
+                    var reply=Frame();reply.SentAt=20;PilotPoseEcho.Prepare(reply,participant);
+                    for(int i=1;i<=(status?2:128);i++)
+                    {var next=Frame();next.Sequence+=i;next.SharePose=!status||i>1;sent.Sent(next);}
+                    sent.Match(reply);Check.True(!reply.ApplicationRoundTripSeconds.HasValue);
+                }
+            });
+            suite.Run("Pilot codec rejects malformed or non-pose echoes and old packets",()=>{
+                Check.True(Decode(Raw(echo:1)));
+                foreach(var bytes in new[]{Raw(echo:2),Raw(echo:1,sequence:-1),Raw(echo:1,sentAt:-1),
+                    Raw(echo:1,sentAt:Double.NaN),Raw(echo:1,sentAt:Double.PositiveInfinity),Raw(echo:1,head:0,eye:0),
+                    Raw(share:0,head:0,eye:0,echo:1)})Check.True(!Decode(bytes));
+                var old=Raw();old[3]=0x31;Check.True(!Decode(old));
+                var incomplete=Frame();incomplete.EchoSequence=1;
+                Check.Throws<ArgumentException>(()=>PilotWozLink.Encode(incomplete));
+            });
             suite.Run("Pilot peer roles and application version are isolated from legacy pairing",()=>{
-                var hello=new[]{"avatar-contingency-pilot-1","operator","00000000000000000000000000000001","peer-clock"};
+                var hello=new[]{"avatar-contingency-pilot-2","operator","00000000000000000000000000000001","peer-clock"};
                 Check.True(ViveWozPhotonSession.ValidPilotPeerHello(hello,true));Check.True(!ViveWozPhotonSession.ValidPilotPeerHello(hello,false));
                 Check.True(!ViveWozPhotonSession.ValidPeerHello(hello,true));
                 hello[0]="avatar-woz-photon-3";Check.True(ViveWozPhotonSession.ValidPeerHello(hello,true));Check.True(!ViveWozPhotonSession.ValidPilotPeerHello(hello,true));
-                foreach(var malformed in new[]{null,new string[0],new string[3],new[]{"avatar-contingency-pilot-1","operator","","clock"}})
+                hello[0]="avatar-contingency-pilot-1";Check.True(!ViveWozPhotonSession.ValidPilotPeerHello(hello,true));
+                foreach(var malformed in new[]{null,new string[0],new string[3],new[]{"avatar-contingency-pilot-2","operator","","clock"}})
                     Check.True(!ViveWozPhotonSession.ValidPilotPeerHello(malformed,true));
                 var legacy=ViveWozPhotonSession.Settings("unused","asia");var pilot=ViveWozPhotonSession.PilotSettings("unused","asia");
-                Check.Equal("avatar-woz-photon-3",legacy.AppVersion);Check.Equal("avatar-contingency-pilot-1",pilot.AppVersion);
+                Check.Equal("avatar-woz-photon-3",legacy.AppVersion);Check.Equal("avatar-contingency-pilot-2",pilot.AppVersion);
                 Check.Equal(Photon.Client.ConnectionProtocol.WebSocketSecure,pilot.Protocol);Check.True(!pilot.EnableProtocolFallback);
             });
             suite.Run("Pilot datagrams cannot leave or enter before peer confirmation completes",()=>{

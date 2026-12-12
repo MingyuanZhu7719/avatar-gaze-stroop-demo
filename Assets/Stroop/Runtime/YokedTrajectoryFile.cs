@@ -171,6 +171,18 @@ namespace AvatarStroop.Runtime
                 finishRequested = true; Monitor.PulseAll(gate);
             }
         }
+        // Stop accepting samples and drain accepted rows without a replay marker.
+        // Unlike Dispose this never waits for disk I/O on the headset thread.
+        public void RequestAbort()
+        {
+            lock (gate)
+            {
+                if (disposed) throw new ObjectDisposedException("YokedTrajectoryRecorder");
+                if (finishRequested) return;
+                abortRequested = true;
+                Monitor.PulseAll(gate);
+            }
+        }
         public bool Complete(int timeoutMilliseconds = 5000)
         {
             if (timeoutMilliseconds < 0 || timeoutMilliseconds > 60000) throw new ArgumentOutOfRangeException("timeoutMilliseconds");

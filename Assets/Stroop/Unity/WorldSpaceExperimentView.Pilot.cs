@@ -23,6 +23,11 @@ namespace AvatarStroop.Unity
         Vector3 pilotOriginalAvatarPosition,pilotOriginalHeadLocalPosition;
         Quaternion pilotOriginalAvatarRotation,pilotOriginalHeadLocalRotation;
         public Camera PilotCamera {get{return presentationCamera;}}
+        // World-space axes of the last requested avatar presentation. A
+        // head-forward substitute is visible but never a valid gaze sample.
+        public bool PilotAvatarGazeValid {get;private set;}
+        public Vector3 PilotAvatarGazeDirection {get;private set;}
+        public Vector3 PilotAvatarHeadForward {get;private set;}
         public Vector3 PilotObserverEyePosition {get{CapturePilotObserverReference();return pilotObserverEyeReference;}}
         public Quaternion PilotObserverFacing {get{CapturePilotObserverReference();return pilotObserverFacingReference;}}
         public bool PilotTrialVisible
@@ -32,7 +37,7 @@ namespace AvatarStroop.Unity
                 if(!pilotViewActive||pilotObserver||pilotSession==null||pilotSession.CurrentTrial==null||
                     !String.IsNullOrEmpty(pilotNoticeTitle)||!String.IsNullOrEmpty(pilotNoticeBody)||!PresentationIsAvailable())return false;
                 var phase=pilotSession.Phase;
-                if(phase!=PilotPhase.Tutorial&&phase!=PilotPhase.Exam&&phase!=PilotPhase.Formal)return false;
+                if(!IsPilotTrial(phase))return false;
                 if(pilotSession.TargetPreviewActive)return false;
                 return pilotSession.CurrentTrial.IsVisualSearch?VisualSearchMeshesAvailable():
                     stimulusText!=null&&stimulusText.gameObject.activeInHierarchy&&stimulusText.GetComponent<Renderer>().enabled;
@@ -64,10 +69,10 @@ namespace AvatarStroop.Unity
             CapturePilotObserverReference();pilotViewActive=true;
             viveUnconfiguredPreview=false;viveTaskPreview=true;headsetPreview=true;
             poseWarning="";faultCaption="";hasPresentationFault=false;
-            EnsureViveControllerLegend(new Dictionary<ViveTrackpadDirection,Colour>{
-                {ViveTrackpadDirection.Up,Colour.Red},{ViveTrackpadDirection.Right,Colour.Green},
-                {ViveTrackpadDirection.Down,Colour.Blue},{ViveTrackpadDirection.Left,Colour.Yellow}});
+            EnsureViveControllerLegend(ViveFixedTrackpadMapping.Create());
             SetHeadsetPreviewCore("","");EnsureHudLayout();EnsurePhaseAnimation();
+            if(worldMenuBacking!=null)worldMenuBacking.GetComponent<Renderer>().sharedMaterial.color=PilotNavy;
+            if(footerBacking!=null)footerBacking.GetComponent<Renderer>().sharedMaterial.color=PilotNavy;
             SetQuestionnaireLanguage("en");
         }
         public void ConfigurePilotObserver(bool isOperator)
@@ -91,8 +96,10 @@ namespace AvatarStroop.Unity
             LayoutHud();
         }
         public void SetPilotNotice(string title,string body)
+        {SetPilotNotice(title,body,-1);}
+        void SetPilotNotice(string title,string body,int recordingChoice)
         {
-            EnsurePilotPresentation();pilotNoticeTitle=title;pilotNoticeBody=body;
+            EnsurePilotPresentation();pilotNoticeTitle=title;pilotNoticeBody=body;pilotRecordingChoice=recordingChoice;
             if(!String.IsNullOrEmpty(title)||!String.IsNullOrEmpty(body))
             {pilotRenderedFrame=-1;HidePilotTaskContent();}
             LayoutHud();
@@ -137,7 +144,6 @@ namespace AvatarStroop.Unity
                 visualSearchCueElapsed=session.TargetPreviewActive?0:VisualSearchTrial.TargetPreviewSeconds;
                 visualSearchRawArrayHeld=false;RefreshVisualSearchArrayVisibility();
             }
-            RefreshPilotHints();
             avatarRoot.gameObject.SetActive(pilotAvatarVisible);
             LayoutHud();
         }
@@ -160,25 +166,13 @@ namespace AvatarStroop.Unity
         }
         static string PilotArrow(PilotDirection direction)
         {switch(direction){case PilotDirection.Up:return "↑";case PilotDirection.Right:return "→";case PilotDirection.Down:return "↓";default:return "←";}}
-        static string PilotTaskName(PilotTask task)
-        {switch(task){case PilotTask.InkColour:return "Ink colour";case PilotTask.WordMeaning:return "Word meaning";
-            case PilotTask.SameDirection:return "Same direction";case PilotTask.OppositeDirection:return "Opposite direction";default:return "Visual search";}}
-        static string PilotTaskInstructions(PilotTask task)
-        {
-            switch(task)
-            {
-                case PilotTask.InkColour:return "Use the ink colour. Ignore the word.\nClick the matching trackpad colour.";
-                case PilotTask.WordMeaning:return "Read the word. Ignore its ink.\nClick the colour named by the word.";
-                case PilotTask.SameDirection:return "Click the trackpad in the arrow's direction.\nUp means top; right means right.";
-                case PilotTask.OppositeDirection:return "Click the OPPOSITE trackpad direction.\nUp means bottom; right means left.";
-                default:return "Find the matching colour AND pattern.\nPoint at the backpack and pull the trigger.";
-            }
-        }
+        static bool IsPilotTrial(PilotPhase phase)
+        {return phase==PilotPhase.Tutorial||phase==PilotPhase.Exam||phase==PilotPhase.Formal;}
+
         void RefreshPilotHints()
         {
-            bool active=pilotSession!=null&&(pilotSession.Phase==PilotPhase.Tutorial||pilotSession.Phase==PilotPhase.Exam||pilotSession.Phase==PilotPhase.Formal);
-            bool hint=active&&(pilotSession.Phase==PilotPhase.Tutorial||pilotSession.Configuration.ShowHints);
-            bool colour=pilotSession!=null&&(pilotSession.Task==PilotTask.InkColour||pilotSession.Task==PilotTask.WordMeaning);
+            bool hint=pilotSession.Phase==PilotPhase.Tutorial||pilotSession.Configuration.ShowHints;
+            bool colour=pilotSession.Task==PilotTask.InkColour||pilotSession.Task==PilotTask.WordMeaning;
             if(controllerLegend!=null)controllerLegend.gameObject.SetActive(false);
             if(viveControllerLegend!=null)viveControllerLegend.gameObject.SetActive(hint&&colour);
             if(tutorialBoardInstructions==null&&hint&&pilotSession.Task!=PilotTask.VisualSearch)
@@ -186,9 +180,10 @@ namespace AvatarStroop.Unity
             if(tutorialBoardInstructions!=null)
             {
                 tutorialBoardInstructions.gameObject.SetActive(hint&&pilotSession.Task!=PilotTask.VisualSearch);
-                if(hint)FitBoardInstruction(tutorialBoardInstructions,PilotTaskInstructions(pilotSession.Task),.014f,1.25f,.24f);
+                if(hint&&pilotSession.Task!=PilotTask.VisualSearch)
+                    FitBoardInstruction(tutorialBoardInstructions,PilotTaskInstructions(pilotSession.Task),.014f,1.25f,.24f);
             }
-            if(visualSearchControls!=null&&pilotSession!=null&&pilotSession.Task==PilotTask.VisualSearch)
+            if(visualSearchControls!=null&&pilotSession.Task==PilotTask.VisualSearch)
                 visualSearchControls.gameObject.SetActive(hint);
         }
         public void ApplyPilotAvatar(Vec3 position,Rotation head,Vec3 eye,bool headValid,bool eyeValid,bool visible)
@@ -198,7 +193,12 @@ namespace AvatarStroop.Unity
             pilotAvatarVisible=visible&&headValid;avatarRoot.gameObject.SetActive(pilotAvatarVisible);
             if(avatarLabel!=null)avatarLabel.gameObject.SetActive(false);
             HeadHeld=!headValid;EyesHeld=!eyeValid;
-            if(!pilotAvatarVisible)return;
+            PilotAvatarGazeValid=pilotAvatarVisible&&eyeValid;
+            if(!pilotAvatarVisible)
+            {
+                PilotAvatarGazeDirection=PilotAvatarHeadForward=Vector3.zero;
+                return;
+            }
             Quaternion q=new Quaternion((float)head.X,(float)head.Y,(float)head.Z,(float)head.W);
             avatarHead.rotation=q;
             Vector3 eyeOffset=(leftEye.localPosition+rightEye.localPosition)*.5f;
@@ -209,9 +209,11 @@ namespace AvatarStroop.Unity
                 Vector3 up=Mathf.Abs(Vector3.Dot(local.normalized,Vector3.up))>.999f?Vector3.forward:Vector3.up;
                 leftEye.localRotation=rightEye.localRotation=Quaternion.LookRotation(local,up);
             }
-            // During a brief invalid-eye interval the last local orientation is
-            // displayed held, independently of the still-valid head. The caller
-            // records EyeValid=false and enforces the sustained-loss policy.
+            // The observer, participant and replay use the same invalid-eye
+            // presentation. Clear the last fixation immediately on signal loss.
+            else leftEye.localRotation=rightEye.localRotation=Quaternion.identity;
+            PilotAvatarHeadForward=avatarHead.forward.normalized;
+            PilotAvatarGazeDirection=leftEye.forward.normalized;
             avatarRevision++;
         }
         public Dictionary<string,string> PilotGazeAoi(Vector3 origin,Vector3 direction,bool valid)
@@ -231,6 +233,18 @@ namespace AvatarStroop.Unity
                 eyeAoiLastRenderAvatarRevision!=avatarRevision||!PresentationIsAvailable()||presentationCamera==null||
                 presentationCamera.targetTexture!=null)
             {result["aoi_reason"]="no_matching_completed_render";return result;}
+            // Record the axes the participant actually saw, including Yoked and
+            // synthetic direct gaze. Never promote fallback to a measured eye.
+            if(pilotAvatarVisible)
+            {
+                result["avatar_eye_origin"]=PilotVector((leftEye.position+rightEye.position)*.5f);
+                result["avatar_gaze_direction"]=PilotVector(PilotAvatarGazeDirection);
+                result["avatar_head_forward"]=PilotVector(PilotAvatarHeadForward);
+                result["avatar_gaze_valid"]=PilotAvatarGazeValid?"true":"false";
+                result["avatar_gaze_mode"]=!PilotAvatarGazeValid?"head_forward":
+                    pilotSession.Condition==PilotCondition.SustainedGaze?"synthetic":
+                    pilotSession.Condition==PilotCondition.Yoked?"replayed":"live";
+            }
             ResolveEyeAoiGeometry();var geometries=new ViveEyeAoiGeometry[6];var matrices=new Matrix4x4[6];
             bool complete=true;
             for(int i=0;i<6;i++)
@@ -263,121 +277,6 @@ namespace AvatarStroop.Unity
             if(tutorialBoardInstructions!=null)tutorialBoardInstructions.gameObject.SetActive(false);
             if(controllerLegend!=null)controllerLegend.gameObject.SetActive(false);
             if(viveControllerLegend!=null)viveControllerLegend.gameObject.SetActive(false);
-        }
-        void ClearPilotPanel(Rect area,bool backing)
-        {
-            foreach(var label in new[]{developmentBanner,phaseText,messageText,provisionalText,avatarLabel,previewInputText,previewStatusText,faultText})
-                if(label!=null){label.text="";label.GetComponent<Renderer>().enabled=false;}
-            PositionBacking(headerBacking,area,new Rect(),false);PositionBacking(footerBacking,area,new Rect(),false);
-            PositionBacking(worldMenuBacking,area,new Rect(0,0,1,1),backing);
-            if(tutorialAnswerMark!=null)tutorialAnswerMark.gameObject.SetActive(false);
-            if(phaseAnimationRoot!=null)phaseAnimationRoot.gameObject.SetActive(false);
-        }
-        void LayoutPilotHud()
-        {
-            if(warningRoot==null||presentationCamera==null)return;
-            layoutStamp++;faultCoversStimulus=false;
-            questionnaireResponseVisible=questionnaireInstructionVisible=restResponseVisible=false;
-            var area=new Rect(-FixedMenuWidth*.5f,-FixedMenuHeight*.5f,FixedMenuWidth,FixedMenuHeight);
-            bool notice=!String.IsNullOrEmpty(pilotNoticeTitle)||!String.IsNullOrEmpty(pilotNoticeBody);
-            if(pilotObserver)
-            {
-                HidePilotTaskContent();ClearPilotPanel(area,false);
-                // Small status panel below the participant's face. No trial
-                // stimulus, response, correctness, RT or replay label is sent.
-                string title=notice?pilotNoticeTitle:pilotPeer==null?"Observer":"Participant: "+pilotPeer.Phase;
-                string text=notice?pilotNoticeBody:pilotPeer==null?"Waiting for participant connection.":
-                    pilotPeer.SharePose?"Observe naturally.\nDo not give hints.":"Monitor session status only.";
-                // Below the participant's face, with a readable angular size.
-                // Extending below the fixed board area is intentional: this
-                // operator-only panel is camera relative and contains no task.
-                PositionBacking(footerBacking,area,new Rect(.04f,.76f,.92f,.37f),true);
-                FitHud(phaseText,title??"",area,new Rect(.07f,.78f,.86f,.085f),.073f,3);
-                FitHud(messageText,text??"",area,new Rect(.07f,.89f,.86f,.21f),.071f,100);
-                return;
-            }
-            bool task=pilotSession!=null&&(pilotSession.Phase==PilotPhase.Tutorial||pilotSession.Phase==PilotPhase.Exam||pilotSession.Phase==PilotPhase.Formal);
-            ClearPilotPanel(area,!task||notice);
-            if(notice)
-            {
-                HidePilotTaskContent();
-                FitHud(phaseText,pilotNoticeTitle??"Please wait",area,new Rect(.05f,.08f,.90f,.17f),.080f,3);
-                FitHud(messageText,pilotNoticeBody??"",area,new Rect(.06f,.32f,.88f,.54f),.075f,100);
-                return;
-            }
-            if(pilotSession==null)return;
-            if(task){RefreshPilotHints();return;}
-            string heading="",body="",controls="";var phase=pilotSession.Phase;
-            switch(phase)
-            {
-                case PilotPhase.Setup:
-                    heading=PilotTaskName(pilotSession.Task);body=PilotTaskInstructions(pilotSession.Task);
-                    controls="Pull the trigger to begin the tutorial.";break;
-                case PilotPhase.TutorialFeedback:
-                    LayoutTutorialPanel(area);
-                    FitHud(messageText,"Correct answer: "+(pilotSession.CurrentTrial==null?"":pilotSession.CurrentTrial.ExpectedAnswer),area,new Rect(.07f,.28f,.86f,.20f),.063f,100);
-                    FitHud(previewInputText,TutorialMenuText(pilotTutorialSelection),area,new Rect(.07f,.51f,.86f,.22f),.062f,100);
-                    FitHud(previewStatusText,"Trackpad: choose\nTrigger: confirm",area,new Rect(.07f,.77f,.86f,.18f),.069f,100);
-                    return;
-                case PilotPhase.ExamReady:
-                    heading="Practice exam";body="10 questions. At least 8 correct to pass.\nYour score appears at the end.";
-                    controls="Pull the trigger when you are ready.";break;
-                case PilotPhase.ExamResult:
-                    heading=pilotSession.ExamPassed?"Practice exam passed":"Keep practising";
-                    body="You answered "+pilotSession.ExamCorrect+" of 10 correctly.\n"+(pilotSession.ExamPassed?"You are ready for the experiment.":"Return to the tutorial, then try again.");
-                    controls="Pull the trigger to continue.";break;
-                case PilotPhase.BlockReady:
-                    heading="Ready for the next block";body=PilotTaskInstructions(pilotSession.Task);
-                    controls="The researcher will start when everything is ready.";break;
-                case PilotPhase.Countdown:
-                    heading="Get ready";body="Keep the controller ready.";
-                    PilotNumber(area,Math.Ceiling(pilotSession.CountdownRemaining).ToString("0"));break;
-                case PilotPhase.Celebration:
-                    heading="Block complete!";body="A few short questions are next.";
-                    PilotFireworks(6-pilotSession.CelebrationRemaining);break;
-                case PilotPhase.Questionnaire:
-                    heading="About the last block";body=pilotSession.QuestionText;
-                    controls="Trackpad up/down: choose\nTrigger: confirm"+
-                        (pilotSession.QuestionIndex==3?"\nMenu: cannot judge":"");questionnaireResponseVisible=true;
-                    FitHud(phaseText,heading,area,new Rect(.04f,.035f,.92f,.09f),.075f,3);
-                    FitHud(messageText,body,area,new Rect(.055f,.17f,.89f,.32f),.083f,100);
-                    FitHud(previewStatusText,"1: strongly disagree\n5: strongly agree\n"+(pilotRating==0?"Cannot judge":"Selected: "+pilotRating),area,new Rect(.055f,.53f,.89f,.22f),.067f,100);
-                    FitHud(previewInputText,controls,area,new Rect(.055f,.77f,.89f,.21f),.067f,100);return;
-                case PilotPhase.Rest:
-                    heading="Take a break";body=pilotSession.RestRemaining>0?"Rest for at least "+Math.Ceiling(pilotSession.RestRemaining).ToString("0")+" more seconds.":"Continue whenever you feel ready.";
-                    controls=pilotSession.RestRemaining>0?"You can take longer if you wish.":"Pull the trigger to continue.";
-                    restResponseVisible=true;break;
-                case PilotPhase.TaskComplete:
-                    heading="Task complete";body="The next task starts with a new tutorial.";
-                    controls="Pull the trigger when you are ready.";break;
-                case PilotPhase.Ended:
-                    double finalElapsed=Time.realtimeSinceStartupAsDouble-pilotPhaseChangedAt;
-                    bool finalCelebration=pilotSession.EndReason=="Completed"&&finalElapsed<6;
-                    heading=finalCelebration?"Experiment complete!":pilotSession.EndReason=="Completed"?"Thank you for participating!":"Session ended";
-                    body=finalCelebration?"Please keep the headset on for a moment.":"You may remove the headset.";
-                    if(finalCelebration)PilotFireworks(finalElapsed);break;
-            }
-            FitHud(phaseText,heading,area,new Rect(.05f,.07f,.90f,.19f),.082f,3);
-            bool number=phase==PilotPhase.Countdown;
-            FitHud(messageText,body,area,new Rect(.06f,number?.58f:.32f,.88f,number?.18f:.40f),.075f,100);
-            FitHud(previewInputText,controls,area,new Rect(.06f,.79f,.88f,.18f),.068f,100);
-        }
-        void HidePilotAnimationParts()
-        {
-            phaseNumber.gameObject.SetActive(false);instructionDemo.gameObject.SetActive(false);demoCaption.gameObject.SetActive(false);
-            progressTrack.gameObject.SetActive(false);progressFill.gameObject.SetActive(false);completionSparks.gameObject.SetActive(false);
-            if(viveInstructionDemo!=null)viveInstructionDemo.gameObject.SetActive(false);
-            if(viveSelectionText!=null)viveSelectionText.gameObject.SetActive(false);
-        }
-        void PilotNumber(Rect area,string value)
-        {
-            EnsurePhaseAnimation();phaseAnimationRoot.gameObject.SetActive(true);HidePilotAnimationParts();
-            phaseNumber.gameObject.SetActive(true);FitCentered(phaseNumber,value,area,new Rect(.25f,.28f,.50f,.25f),.22f);
-        }
-        void PilotFireworks(double elapsed)
-        {
-            EnsurePhaseAnimation();phaseAnimationRoot.gameObject.SetActive(true);HidePilotAnimationParts();
-            LayoutCompletionFireworks(true,elapsed);
         }
     }
 }

@@ -14,6 +14,12 @@ namespace AvatarStroop.Unity
         internal Vector3 PilotHeadPosition {get{return previewCamera.transform.position;}}
         internal Quaternion PilotHeadRotation {get{return previewCamera.transform.rotation;}}
         internal void PilotStartView(){BeginView();}
+        internal bool PilotToolsAvailable => ViveControlledRecordingBuildPolicy.Available &&
+            !ViewRunning && worker == null && !quitRequested && !development.Configured && !development.RecordingBlocked;
+        internal bool PilotQuitting => quitRequested;
+        internal string PilotViewFailure => lastViewFailure ?? status;
+        internal void PilotQuit() { RequestQuit(); }
+
         void PlacePilotOperator()
         {
             if(development==null||!development.PilotSelected||!development.PilotOperator)return;

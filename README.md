@@ -1,6 +1,6 @@
 # Avatar gaze and Stroop demo
 
-The new [Vive-Study contingency pilot](docs/contingency-pilot.md) provides Live, Yoked, sustained gaze and no-avatar conditions, five selectable tasks, timed blocks and a separate recording/analyzer format. Build it explicitly with `--contingency-pilot`; its protocol and hardware acceptance remain provisional. [Reuse notes](docs/legacy-code-reuse.md) document the supplied Vive projects and existing components retained.
+The [Vive-Study contingency pilot 3.2.0](docs/contingency-pilot.md) uses one package for both PCs. The Operator creates a room. The Participant station guides the researcher through task selection, replay assignment and a review of the actual counterbalanced order. Each selected task has four timed conditions in Study mode (Live, Yoked, sustained gaze and no avatar). Source library mode collects independent Live recordings. The update preserves the `contingency-pilot-v1` protocol and CSV format. Build with `--contingency-pilot`. Protocol approval and two-PC headset acceptance remain pending. [Reuse notes](docs/legacy-code-reuse.md) document the supplied Vive projects and retained components.
 
 Unity development software for a VR Stroop task with automatic or live operator-controlled avatar gaze, participant-local eye tracking, and post-block ratings.
 
@@ -29,6 +29,17 @@ The local VIVE Automatic recording flow has been exercised in development. Eye/f
 The [experiment design](docs/experiment-design.md) defines the research baseline. The [PRD](docs/prd.md) records software requirements and subsequent user-approved clarifications. Development build defaults do not replace a frozen study protocol.
 
 ## Run a VIVE package
+
+### Vive-Study contingency pilot 3.2.0
+
+Use matching 3.2.0 clients for the new Photon timing channel. Both eye streams must be ready at Live admission. If a signal drops during the task, that avatar uses its head direction until recovery. A continuous gap of at least one second flags the original block for descriptive analysis only and prevents publishing its replay. The analyzer pairs Live and Yoked within each session, exports a block audit and provides exploratory gaze and timing reports.
+
+1. Launch `AvatarStroopViveEyePreview.exe` from matching complete packages on both PCs. Use **Eye tools** before setup if you need to check tracking.
+2. On **Operator**, select **Create room**. On **Participant**, select **Set up session**. Enter the anonymous ID, enrollment slot and observer ID. Select the session type and one or more of the five tasks.
+3. In **Study**, assign a matching Yoked clip per task using **Browse** or a pasted path. In **Review**, check the order, enter the room code and select **Join room**. If you need to collect clips first, use **Source library** for a separate Live-only session.
+4. Select **Confirm participant** on Operator and **Start headset** on both PCs. After the participant's headset choices, tutorial and exam, use **Begin block** on Participant. Follow the [pilot session guide](docs/contingency-pilot.md) through file closure and **Open CSV**.
+
+### Earlier A/B/C/D and development packages
 
 1. Open the package's outer `AvatarStroopViveEyePreview.exe` launcher and follow its `START-HERE.txt`. Keep exactly one VIVE wand connected.
 2. Choose **Preview (no files)** or **Record locally**. Recording availability depends on the explicit build options.

@@ -76,11 +76,16 @@ namespace AvatarStroop.Tests
                     Until(()=>op.Connected&&participant.Connected,service,10,"confirm_peers");
                     Require(!op.Room.OfferAvailable&&!participant.Room.ReadyForOffer,"legacy_setup_exposed");
 
-                    double next=0;string key="synthetic:0:0";
+                    double next=0;string key="synthetic:0:0";bool dropEyes=false;
                     Action exchange=()=>{
                         service();
                         if(pc.Now>=next)
-                        {next=pc.Now+1.0/30;Require(op.Send(Frame(key,true,"Live"))&&participant.Send(Frame(key,true,"Live")),"live_send");}
+                        {
+                            next=pc.Now+1.0/30;
+                            var o=Frame(key,true,"Live");var p=Frame(key,true,"Live");
+                            o.EyeValid=p.EyeValid=!dropEyes;
+                            Require(op.Send(o)&&participant.Send(p),"live_send");
+                        }
                     };
                     Until(()=>op.Latest!=null&&participant.Latest!=null,exchange,10,"first_bidirectional_pose");
                     PilotPeerFrame pose;
@@ -88,12 +93,18 @@ namespace AvatarStroop.Tests
                     Require(!op.TryPose("wrong:task:epoch",.3,out pose)&&!participant.TryPose("wrong:task:epoch",.3,out pose),"state_key_not_isolated");
                     var live=Stopwatch.StartNew();long lastO=-1,lastP=-1;int receivedO=0,receivedP=0,expiredO=0,expiredP=0;
                     double previous=pc.Now,maxLoop=0,maxAgeO=0,maxAgeP=0,lastReceiptO=-1,lastReceiptP=-1,maxGapO=0,maxGapP=0;
+                    long echo=-1;var delays=new System.Collections.Generic.List<double>();
                     while(live.Elapsed.TotalSeconds<20)
                     {
                         exchange();double now=pc.Now;maxLoop=Math.Max(maxLoop,now-previous);previous=now;
                         var of=op.Latest;var pf=participant.Latest;
                         Require(of!=null&&pf!=null&&of.SharePose&&pf.SharePose&&of.EyeValid&&pf.EyeValid,"live_flags");
                         Require(of.Position.Y==1.6&&pf.EyeDirection.Z==1,"live_payload_changed");
+                        if(pf.ApplicationRoundTripSeconds.HasValue&&pf.EchoSequence.Value>echo)
+                        {
+                            echo=pf.EchoSequence.Value;
+                            delays.Add(pf.ApplicationRoundTripSeconds.Value);
+                        }
                         if(of.Sequence!=lastO){lastO=of.Sequence;receivedO++;if(lastReceiptO>=0)maxGapO=Math.Max(maxGapO,of.ReceivedAt-lastReceiptO);lastReceiptO=of.ReceivedAt;}
                         if(pf.Sequence!=lastP){lastP=pf.Sequence;receivedP++;if(lastReceiptP>=0)maxGapP=Math.Max(maxGapP,pf.ReceivedAt-lastReceiptP);lastReceiptP=pf.ReceivedAt;}
                         maxAgeO=Math.Max(maxAgeO,oc.Now-of.ReceivedAt);maxAgeP=Math.Max(maxAgeP,pc.Now-pf.ReceivedAt);
@@ -107,6 +118,22 @@ namespace AvatarStroop.Tests
                         " expired_polls_o="+expiredO+" expired_polls_p="+expiredP+" max_local_loop_ms="+Milliseconds(maxLoop)+
                         " photon_rtt_o_ms="+op.Room.RoundTripMilliseconds+" photon_rtt_p_ms="+participant.Room.RoundTripMilliseconds);
                     Require(receivedO>=100&&receivedP>=100,"insufficient_bidirectional_updates");
+                    Require(delays.Count>=20,"insufficient_matched_echoes");
+                    delays.Sort();
+                    Console.WriteLine("pilot_cloud matched_echoes="+delays.Count+" application_rtt_median_ms="+Milliseconds(delays[delays.Count/2]));
+                    dropEyes=true;
+                    Until(()=>!op.Latest.EyeValid&&!participant.Latest.EyeValid,exchange,5,"eye_loss");
+                    var gap=Stopwatch.StartNew();
+                    while(gap.Elapsed.TotalSeconds<1.5)
+                    {
+                        exchange();
+                        Require(op.TryPose(key,.3,out pose)&&!pose.EyeValid&&pose.EyeDirection.LengthSquared==0&&
+                            participant.TryPose(key,.3,out pose)&&!pose.EyeValid&&pose.EyeDirection.LengthSquared==0,"head_only_transport");
+                        Thread.Sleep(5);
+                    }
+                    dropEyes=false;
+                    Until(()=>op.Latest.EyeValid&&participant.Latest.EyeValid,exchange,5,"gaze_recovery");
+                    Console.WriteLine("pilot_cloud head_only_1500ms=1 recovered=1");
 
                     Require(op.Send(Frame(key,false,"NoAvatar"))&&participant.Send(Frame(key,false,"NoAvatar")),"status_send");
                     Until(()=>op.Latest.Condition=="NoAvatar"&&participant.Latest.Condition=="NoAvatar",service,5,"no_avatar_status");
@@ -115,6 +142,7 @@ namespace AvatarStroop.Tests
                         var f=link.Latest;
                         Require(!f.SharePose&&!f.HeadValid&&!f.EyeValid&&f.Position.X==0&&f.Position.Y==0&&f.Position.Z==0&&
                             f.EyeDirection.X==0&&f.EyeDirection.Y==0&&f.EyeDirection.Z==0,"no_avatar_pose_leak");
+                        Require(!f.EchoSequence.HasValue&&!f.EchoSentAt.HasValue,"no_avatar_echo_leak");
                         Require(!link.TryPose(key,.3,out pose),"no_avatar_pose_admitted");
                     }
                     key="synthetic:1:0";next=0;

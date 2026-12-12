@@ -15,14 +15,68 @@ namespace AvatarStroop.Runtime
         public bool SharePose,HeadValid,EyeValid;
         public Vec3 Position,EyeDirection;
         public Rotation HeadRotation;
+        public long? EchoSequence {get;internal set;}
+        public double? EchoSentAt {get;internal set;}
+        // Computed only on the participant. Includes queuing and operator poll
+        // time. It says nothing about display or human gaze response latency.
+        public double? ApplicationRoundTripSeconds {get;internal set;}
+    }
+
+    internal sealed class PilotPoseEcho
+    {
+        // Keep bounded send receipts, never a second copy of the pose stream.
+        struct Stamp {internal long Sequence;internal double SentAt;}
+        readonly Stamp[] sent=new Stamp[128];
+        string stateKey,phase;
+        long firstSequence;
+
+        internal static void Prepare(PilotPeerFrame outgoing,PilotPeerFrame participant)
+        {
+            Clear(outgoing);
+            if(!outgoing.SharePose||!outgoing.HeadValid||outgoing.Condition!="Live"||
+                !PilotWozLink.PoseCurrent(participant,outgoing.StateKey,outgoing.SentAt,PilotWozLink.MaximumPoseAgeSeconds)||
+                participant.Phase!=outgoing.Phase||!String.IsNullOrEmpty(outgoing.Task)&&participant.Task!=outgoing.Task)return;
+            outgoing.EchoSequence=participant.Sequence;
+            outgoing.EchoSentAt=participant.SentAt;
+        }
+        static void Clear(PilotPeerFrame frame)
+        {frame.EchoSequence=null;frame.EchoSentAt=null;frame.ApplicationRoundTripSeconds=null;}
+
+        internal void Sent(PilotPeerFrame frame)
+        {
+            if(!frame.SharePose||!frame.HeadValid){stateKey=null;return;}
+            if(stateKey!=frame.StateKey||phase!=frame.Phase)
+            {
+                stateKey=frame.StateKey;phase=frame.Phase;firstSequence=frame.Sequence;
+            }
+            sent[frame.Sequence%sent.Length]=new Stamp{Sequence=frame.Sequence,SentAt=frame.SentAt};
+        }
+        internal void Match(PilotPeerFrame reply)
+        {
+            // A packet in flight can arrive after a phase transition. Keep the
+            // existing pose gates independent of this optional measurement.
+            if(reply.EchoSequence.HasValue&&reply.StateKey==stateKey&&reply.Phase==phase&&
+                reply.EchoSequence.Value>=firstSequence)
+            {
+                var stamp=sent[reply.EchoSequence.Value%sent.Length];
+                if(stamp.Sequence==reply.EchoSequence.Value&&stamp.SentAt==reply.EchoSentAt&&
+                    reply.ReceivedAt>=stamp.SentAt&&!Double.IsInfinity(reply.ReceivedAt))
+                {
+                    reply.ApplicationRoundTripSeconds=reply.ReceivedAt-stamp.SentAt;
+                    return;
+                }
+            }
+            Clear(reply);
+        }
     }
     public sealed class PilotWozLink : IDisposable
     {
-        const int Magic=0x31545043;
+        const int Magic=0x32545043;
         internal const int MaximumPacketBytes=4096;
         internal const double MaximumPoseAgeSeconds=.3;
         static readonly Encoding StrictUtf8=new UTF8Encoding(false,true);
         readonly MonotonicClock clock;
+        readonly PilotPoseEcho participantSends;
         readonly byte[] buffer=new byte[MaximumPacketBytes];
         long sequence,lastReceived=-1;
         public ViveWozPhotonSession Room {get;private set;}
@@ -33,6 +87,7 @@ namespace AvatarStroop.Runtime
         public PilotWozLink(string appId,string region,MonotonicClock clock,bool isOperator,string room=null)
         {
             this.clock=clock??throw new ArgumentNullException("clock");IsOperator=isOperator;
+            if(!isOperator)participantSends=new PilotPoseEcho();
             Room=isOperator?ViveWozPhotonSession.CreatePilotOperator(appId,region,clock):
                 ViveWozPhotonSession.JoinPilotParticipant(appId,region,clock,room);
         }
@@ -44,16 +99,22 @@ namespace AvatarStroop.Runtime
             {
                 double received;int length=Room.ReceivePilot(buffer,out received);if(length==0)break;
                 PilotPeerFrame frame;
-                if(!TryDecode(buffer,length,out frame)){Failure="Invalid pilot pose packet";Latest=null;Room.Dispose();return;}
+                if(!TryDecode(buffer,length,out frame)||IsOperator&&frame.EchoSequence.HasValue)
+                {Failure="Invalid pilot pose packet";Latest=null;Room.Dispose();return;}
                 if(frame.Sequence<=lastReceived)continue;
-                lastReceived=frame.Sequence;frame.ReceivedAt=received;Latest=frame;
+                lastReceived=frame.Sequence;frame.ReceivedAt=received;
+                if(!IsOperator)participantSends.Match(frame);
+                Latest=frame;
             }
         }
         public bool Send(PilotPeerFrame frame)
         {
             if(!Connected||frame==null)return false;
             frame.Sequence=sequence++;frame.SentAt=clock.Now;
-            return Room.SendPilot(Encode(frame));
+            PilotPoseEcho.Prepare(frame,IsOperator?Latest:null);
+            if(!Room.SendPilot(Encode(frame)))return false;
+            if(!IsOperator)participantSends.Sent(frame);
+            return true;
         }
         public bool TryPose(string stateKey,double maximumAge,out PilotPeerFrame frame)
         {
@@ -67,7 +128,7 @@ namespace AvatarStroop.Runtime
             now>=frame.ReceivedAt&&now<=frame.ReceivedAt+maximumAge;}
         internal static byte[] Encode(PilotPeerFrame f)
         {
-            if(f==null||!HeaderValid(f))throw new ArgumentException("Invalid pilot pose header.");
+            if(f==null||!HeaderValid(f)||!EchoValid(f))throw new ArgumentException("Invalid pilot pose header.");
             if(f.SharePose&&(f.HeadValid&&(!f.HeadRotation.IsUnit||!PositionValid(f.Position))||f.EyeValid&&(!f.HeadValid||!f.EyeDirection.IsUnit)))
                 throw new ArgumentException("Invalid reported head or gaze pose.");
             using(var ms=new MemoryStream())using(var w=new BinaryWriter(ms,StrictUtf8))
@@ -80,6 +141,8 @@ namespace AvatarStroop.Runtime
                     // Invalid values are explicit flags, never stale measurements.
                     Vector(w,f.HeadValid?f.Position:new Vec3());var q=f.HeadValid?f.HeadRotation:Rotation.Identity;
                     w.Write(q.X);w.Write(q.Y);w.Write(q.Z);w.Write(q.W);Vector(w,f.EyeValid?f.EyeDirection:new Vec3());
+                    w.Write(f.EchoSequence.HasValue);
+                    if(f.EchoSequence.HasValue){w.Write(f.EchoSequence.Value);w.Write(f.EchoSentAt.Value);}
                 }
                 return ms.ToArray();
             }
@@ -96,13 +159,23 @@ namespace AvatarStroop.Runtime
                     var p=new PilotPeerFrame{Sequence=r.ReadInt64(),SentAt=r.ReadDouble(),StateKey=ReadText(r,200),Task=ReadText(r,40),Phase=ReadText(r,40),Condition=ReadText(r,40),
                         SharePose=ReadBool(r),HeadValid=ReadBool(r),EyeValid=ReadBool(r)};
                     if(!HeaderValid(p))return false;
-                    if(p.SharePose){p.Position=Vector(r);p.HeadRotation=new Rotation(r.ReadDouble(),r.ReadDouble(),r.ReadDouble(),r.ReadDouble());p.EyeDirection=Vector(r);}
-                    if(ms.Position!=ms.Length||!p.SharePose&&(p.HeadValid||p.EyeValid)||p.EyeValid&&!p.HeadValid||
+                    if(p.SharePose)
+                    {
+                        p.Position=Vector(r);p.HeadRotation=new Rotation(r.ReadDouble(),r.ReadDouble(),r.ReadDouble(),r.ReadDouble());p.EyeDirection=Vector(r);
+                        if(ReadBool(r)){p.EchoSequence=r.ReadInt64();p.EchoSentAt=r.ReadDouble();}
+                    }
+                    if(ms.Position!=ms.Length||!EchoValid(p)||!p.SharePose&&(p.HeadValid||p.EyeValid)||p.EyeValid&&!p.HeadValid||
                         p.SharePose&&(!PositionValid(p.Position)||!p.HeadRotation.IsUnit||!VectorFinite(p.EyeDirection))||p.EyeValid&&!p.EyeDirection.IsUnit)return false;
                     f=p;return true;
                 }
             }
             catch(Exception){return false;}
+        }
+        static bool EchoValid(PilotPeerFrame f)
+        {
+            if(!f.EchoSequence.HasValue)return !f.EchoSentAt.HasValue;
+            return f.SharePose&&f.HeadValid&&f.EchoSequence.Value>=0&&f.EchoSentAt.HasValue&&
+                Finite(f.EchoSentAt.Value)&&f.EchoSentAt.Value>=0;
         }
         static bool HeaderValid(PilotPeerFrame f)
         {

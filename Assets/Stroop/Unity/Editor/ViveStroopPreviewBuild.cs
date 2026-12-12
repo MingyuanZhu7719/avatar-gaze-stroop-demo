@@ -345,7 +345,7 @@ namespace AvatarStroop.Unity.Editor
             ViveStudyEyeDiagnosticsSceneBuild.Validate();
             var scene=EditorSceneManager.OpenScene(ScenePath,OpenSceneMode.Single);Validate(scene);
             PlayerSettings.productName=pilot?"Vive-Study - Contingency Pilot":participant?"Avatar Stroop - Participant Study":woz?"Avatar Stroop - LEGACY WOZ PARTICIPANT-LOCAL RECORDING TEST":legacy?"Avatar Stroop - LEGACY + NAMED LOCAL RECORDING TEST":controlled?"Avatar Stroop - CONTROLLED LOCAL RECORDING TEST":"Avatar Stroop - VIVE CLASSROOM VIEW ONLY";
-            if(pilot)PlayerSettings.bundleVersion="3.0.0";
+            if(pilot)PlayerSettings.bundleVersion="3.2.0";
             else if(participant)PlayerSettings.bundleVersion=SessionConfiguration.ParticipantBuildVersion;
             else if(woz)PlayerSettings.bundleVersion="2026.11.26.5";
             string executable=Path.Combine(output,"UnityPlayer/AvatarStroopViveEyePlayer.exe");Directory.CreateDirectory(Path.GetDirectoryName(executable));
@@ -356,7 +356,7 @@ namespace AvatarStroop.Unity.Editor
             if(pilot)File.WriteAllText(Path.Combine(Path.GetDirectoryName(executable),"contingency-pilot.enabled"),PilotConfiguration.Version+"\n");
             bool named=controlled&&!participant, unrecordedWoz=!participant, photonWoz=!participant||woz;
             File.WriteAllText(Path.Combine(output,"vive-classroom-scene-validation.json"),"{\"development_bootstrap\":true,\"automatic_task_start\":false,\"recording_default\":false,\"participant_recording\":"+(participant?"true":"false")+",\"optional_local_recording\":"+(controlled?"true":"false")+",\"legacy_raw_recording_development\":"+(legacy?"true":"false")+",\"legacy_woz_recording_development\":"+(woz?"true":"false")+",\"participant_local_woz_recording_available\":"+(woz?"true":"false")+",\"named_explicit_recording_requested\":"+(named?"true":"false")+",\"preview_configuration_records\":false,\"separate_recording_choices_required\":true,\"network_default\":false,\"unrecorded_legacy_woz_available\":"+(unrecordedWoz?"true":"false")+",\"network_recording_available\":"+(woz?"true":"false")+",\"photon_woz_available\":"+(photonWoz?"true":"false")+",\"input_configured\":false,\"hardware_validated\":false}\n");
-            Debug.Log(pilot?"VIVE_CONTINGENCY_PILOT_BUILD_COMPLETE: Vive-Study 3.0.0; five tasks / four conditions; no automatic capture; not headset validated.":
+            Debug.Log(pilot?"VIVE_CONTINGENCY_PILOT_BUILD_COMPLETE: Vive-Study "+PlayerSettings.bundleVersion+". Five tasks / four conditions. No automatic capture. Headset validation pending.":
                 "VIVE_CLASSROOM_BUILD_COMPLETE: "+(participant?(woz?"participant study recording with Automatic and optional WoZ":"Automatic participant study recording"):woz?"participant-local Legacy WoZ plus legacy and named explicit local recording self-tests":legacy?"legacy and named explicit opt-in local recording self-tests":controlled?"named explicit opt-in local recording self-test; legacy preview is memory-only":"unconfigured memory-only development preview")+"; no automatic capture; not headset validated.");
         }
         public static void RenderFixture()

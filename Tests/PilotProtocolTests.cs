@@ -27,13 +27,27 @@ namespace AvatarStroop.Tests
         static void Ready(PilotSession session,ManualClock clock)
         {Exam(session,clock);session.Continue();session.SetLiveEyeAvailability(true);}
         static void Formal(PilotSession session,ManualClock clock)
-        {session.BeginBlock();clock.Advance(5);session.Tick();}
+        {
+            if(session.Condition==PilotCondition.Live)
+            {
+                session.SetLiveEyeAvailability(true);
+                clock.Advance(session.LiveRecoveryRemaining);
+            }
+            session.BeginBlock();clock.Advance(5);session.Tick();
+        }
         static void Ratings(PilotSession session,ManualClock clock)
         {clock.Advance(6);session.Tick();while(session.Phase==PilotPhase.Questionnaire)session.SubmitRating(3);}
         static void Finish(PilotSession session,ManualClock clock)
         {clock.Advance(session.Configuration.BlockSeconds);session.Tick();Ratings(session,clock);}
         static int SlotFor(PilotCondition condition)
         {for(int i=0;i<4;i++)if(new PilotConfiguration("P001",i,new[]{PilotTask.InkColour}).Conditions(PilotTask.InkColour)[0]==condition)return i;throw new Exception();}
+        static string TrialOrder(IEnumerable<PilotTrial> trials)
+        {
+            // Compare actual stimuli, not their labels or seeds. The old search
+            // collision reused every target position while flipping set sizes.
+            return String.Join(",",trials.Select(t=>t.Direction.HasValue?t.Direction.Value.ToString():
+                t.IsVisualSearch?t.Stimulus.VisualSearch.TargetId:t.Stimulus.Key));
+        }
         public static void Register(TestSuite suite)
         {
             suite.Run("Pilot validates selected task set and minimum rest",()=>{
@@ -62,6 +76,69 @@ namespace AvatarStroop.Tests
                     for(int p=0;p<5;p++)positions[(int)first.Tasks[p],p]++;
                 }
                 for(int a=0;a<5;a++)for(int b=0;b<5;b++)Check.Equal(2,positions[a,b]);
+            });
+            suite.Run("Pilot streams separate tasks, lists and chunks and travel with the allocated list",()=>{
+                var orders=new Dictionary<string,string>();
+                foreach(PilotTask task in Enum.GetValues(typeof(PilotTask)))
+                foreach(int slot in new[]{0,1})
+                {
+                    var clock=new ManualClock();var s=New(clock,task,120,slot);Ready(s,clock);
+                    Check.Equal("contingency-stimuli-v2",s.Events.First().Fields["stimulus_version"]);
+                    for(int b=0;b<4;b++)
+                    {
+                        int list=s.Configuration.ListIndices(task)[b];
+                        s.SetLiveEyeAvailability(true);Formal(s,clock);
+                        for(int i=0;i<47;i++)Answer(s,clock);
+                        var block=s.Trials.Skip(s.Trials.Count-48).ToArray();
+                        var chunks=s.Events.Where(e=>e.Kind=="stimulus_chunk"&&e.Fields["block_index"]==b.ToString()).ToArray();
+                        Check.Equal(2,chunks.Length);
+                        for(int chunk=0;chunk<2;chunk++)
+                        {
+                            Check.Equal(list.ToString(),chunks[chunk].Fields["list_index"]);
+                            var plan=block.Skip(chunk*24).Take(24).ToArray();
+                            string key=task+"/"+list+"/"+chunk,order=TrialOrder(plan);
+                            if(slot==0)
+                            {
+                                Check.True(!orders.ContainsValue(order),"Repeated plan "+key);orders.Add(key,order);
+                            }
+                            else Check.Equal(orders[key],order,"List changed with slot "+key);
+                            if(plan[0].Direction.HasValue)
+                                for(int g=0;g<6;g++)Check.Equal(4,plan.Skip(g*4).Take(4).Select(t=>t.Direction).Distinct().Count());
+                            else if(plan[0].IsVisualSearch)Check.Equal(12,plan.Count(t=>t.Stimulus.VisualSearch.SetSize==12));
+                            else Check.Equal(12,plan.Count(t=>t.Stimulus.Congruent));
+                        }
+                        Finish(s,clock);
+                        if(b<3){clock.Advance(30);s.Continue();}
+                    }
+                }
+            });
+            suite.Run("Pilot direction training, exam retries, formal lists and replacement use different streams",()=>{
+                foreach(var task in new[]{PilotTask.SameDirection,PilotTask.OppositeDirection})
+                {
+                    var clock=new ManualClock();var s=New(clock,task,120);s.BeginTutorial();
+                    var orders=new HashSet<string>();
+                    for(int round=1;round<=2;round++)
+                    {
+                        for(int i=0;i<10;i++){Answer(s,clock);if(i<9)s.Continue();}
+                        Check.True(orders.Add(TrialOrder(s.Trials.Skip(s.Trials.Count-10))));
+                        Exam(s,clock,round==1?7:10);
+                        Check.True(orders.Add(TrialOrder(s.Trials.Skip(s.Trials.Count-10))));s.Continue();
+                    }
+                    Check.Equal(4,s.Events.Where(e=>e.Kind=="exam_countdown"||e.Kind=="tutorial_started")
+                        .Select(e=>e.Fields["stimulus_seed"]).Distinct().Count());
+                    for(int b=0;b<5;b++)
+                    {
+                        if(b>0){clock.Advance(30);s.Continue();}
+                        s.SetLiveEyeAvailability(true);clock.Advance(s.LiveRecoveryRemaining);
+                        Check.Equal(b==4,s.IsRetest);Formal(s,clock);
+                        for(int i=0;i<9;i++)Answer(s,clock);
+                        Check.True(orders.Add(TrialOrder(s.Trials.Skip(s.Trials.Count-10))),"Repeated direction prefix "+task+" block "+b);
+                        if(b==0)s.InterruptBlock("test_fault");else Finish(s,clock);
+                    }
+                    var chunks=s.Events.Where(e=>e.Kind=="stimulus_chunk").ToArray();
+                    Check.Equal(chunks[0].Fields["list_index"],chunks[4].Fields["list_index"]);
+                    Check.True(chunks[0].Fields["chunk_seed"]!=chunks[4].Fields["chunk_seed"]);
+                }
             });
             suite.Run("Pilot tutorial feedback retains correct answer and never opens eye recording",()=>{
                 var clock=new ManualClock();var s=New(clock);s.BeginTutorial();Answer(s,clock,false);
@@ -129,6 +206,22 @@ namespace AvatarStroop.Tests
                 Check.True(!s.SubmitSearch("not-an-item"));Check.Equal("Pending",trial.Outcome);clock.Advance(30);s.Tick();
                 Check.Equal("TimedOut",trial.Outcome);Check.Equal(false,trial.Correct);Check.True(!trial.ReactionSeconds.HasValue);
             });
+            suite.Run("Pilot rating screens count only the questions actually presented",()=>{
+                foreach(var condition in new[]{PilotCondition.NoAvatar, PilotCondition.Live})
+                {
+                    var clock=new ManualClock();
+                    var s=New(clock,slot:SlotFor(condition));
+                    Ready(s,clock);Formal(s,clock);
+                    clock.Advance(s.Configuration.BlockSeconds);s.Tick();clock.Advance(6);s.Tick();
+                    int seen=0;
+                    while(s.Phase==PilotPhase.Questionnaire)
+                    {
+                        Check.Equal(++seen,s.VisibleQuestionNumber);
+                        s.SubmitRating(3);
+                    }
+                    Check.Equal(condition==PilotCondition.NoAvatar?5:6,seen);
+                }
+            });
             suite.Run("Pilot no-avatar responsiveness is structural N/A and cannot become zero",()=>{
                 var clock=new ManualClock();var s=New(clock,slot:SlotFor(PilotCondition.NoAvatar));Ready(s,clock);Formal(s,clock);Finish(s,clock);
                 var rating=s.Events.Single(x=>x.Kind=="rating"&&x.Fields["item"]=="contingency");
@@ -164,11 +257,34 @@ namespace AvatarStroop.Tests
                 Formal(s,clock);Finish(s,clock);Check.Equal(PilotPhase.Ended,s.Phase);Check.Equal(1,s.Events.Count(x=>x.Kind=="block_completed"));
                 Check.True(s.Events.All(x=>x.Fields["purpose"]=="independent_library"));
             });
-            suite.Run("Pilot Live eye loss tolerates short missing interval but interrupts sustained loss",()=>{
+            suite.Run("Live blink and longer dropout keep answers, flag separately and never trigger a retest",()=>{
                 var clock=new ManualClock();var s=New(clock,slot:SlotFor(PilotCondition.Live));Ready(s,clock);Formal(s,clock);
                 s.SetLiveEyeAvailability(false,"blink");clock.Advance(.5);s.SetLiveEyeAvailability(true);Check.Equal(PilotPhase.Formal,s.Phase);
-                s.SetLiveEyeAvailability(false,"disconnect");clock.Advance(1);s.Tick();Check.Equal(PilotPhase.Rest,s.Phase);
-                Check.Equal(1,s.Events.Count(x=>x.Kind=="block_interrupted"));
+                Check.True(!s.LiveDegraded&&!s.LiveEyeFallback);
+                s.SetLiveEyeAvailability(false,"participant_eye_unavailable");clock.Advance(.5);
+                s.SetLiveEyeAvailability(false,"both_eyes_unavailable");clock.Advance(.5);s.Tick();
+                Check.True(s.LiveDegraded&&s.LiveEyeFallback);Check.Equal(PilotPhase.Formal,s.Phase);
+                var trial=s.CurrentTrial;Answer(s,clock);Check.Equal(true,trial.Correct);
+                s.SetLiveEyeAvailability(true);Check.True(s.LiveDegraded&&!s.LiveEyeFallback);
+                Finish(s,clock);var b=s.Events.Single(x=>x.Kind=="block_completed");
+                Check.Equal("true",b.Fields["live_degraded"]);Check.Equal("2",b.Fields["live_fallback_episodes"]);
+                Check.Equal("1",b.Fields["live_degraded_episodes"]);
+                Check.Equal(0,s.Events.Count(x=>x.Kind=="block_interrupted"||x.Kind=="replacement_queued"));
+                clock.Advance(30);s.Continue();Check.True(!s.LiveDegraded&&!s.LiveEyeFallback);
+            });
+            suite.Run("Missing eyes at countdown boundary continue and delayed recovery cannot erase a sustained drop",()=>{
+                var clock=new ManualClock();var s=New(clock,library:true);Ready(s,clock);s.BeginBlock();
+                clock.Advance(4);s.SetLiveEyeAvailability(false);clock.Advance(1);s.Tick();
+                Check.Equal(PilotPhase.Formal,s.Phase);Check.True(s.LiveEyeFallback&&!s.LiveDegraded);
+                clock.Advance(1.25);s.SetLiveEyeAvailability(true);Check.True(!s.LiveEyeFallback&&s.LiveDegraded);
+                s.InterruptBlock("headset_lost");Check.Equal(PilotPhase.Rest,s.Phase);
+                Check.Equal("1.25",s.Events.Single(x=>x.Kind=="block_interrupted").Fields["live_degraded_seconds"]);
+            });
+            suite.Run("Pilot uses sampled input time, rejects stale and future samples",()=>{
+                var clock=new ManualClock();var s=New(clock,library:true);Ready(s,clock);Formal(s,clock);Present(s,clock);
+                var trial=s.CurrentTrial;double sampled=clock.Now+.25;clock.Advance(.3);
+                Check.True(!s.SubmitPad(Colour.Red,sampled-1)&&!s.SubmitPad(Colour.Red,sampled+1));
+                Check.True(s.SubmitPad(Colour.Red,sampled));Check.Near(.25,trial.ReactionSeconds.Value);
             });
             suite.Run("Pilot missing eyes do not terminate No-avatar behavioural block",()=>{
                 var clock=new ManualClock();var s=New(clock,slot:SlotFor(PilotCondition.NoAvatar));Ready(s,clock);s.SetLiveEyeAvailability(false);Formal(s,clock);
@@ -176,8 +292,9 @@ namespace AvatarStroop.Tests
             });
             suite.Run("Pilot delayed poll preserves eye failure that expired before block cutoff",()=>{
                 var clock=new ManualClock();var s=New(clock,library:true);Ready(s,clock);Formal(s,clock);
-                s.SetLiveEyeAvailability(false,"disconnect");clock.Advance(11);s.Tick();Check.Equal(PilotPhase.Rest,s.Phase);
-                Check.Equal(1,s.Events.Count(x=>x.Kind=="block_interrupted"));Check.Equal(0,s.Events.Count(x=>x.Kind=="block_completed"));
+                s.SetLiveEyeAvailability(false,"disconnect");clock.Advance(11);s.Tick();Check.Equal(PilotPhase.Celebration,s.Phase);
+                Check.Equal("10",s.Events.Single(x=>x.Kind=="block_completed").Fields["live_degraded_seconds"]);
+                Check.True(s.LiveDegraded&&!s.LiveEyeFallback);Check.Equal(0,s.Events.Count(x=>x.Kind=="block_interrupted"));
             });
             suite.Run("Pilot delayed poll preserves an earlier search timeout without inventing another trial",()=>{
                 var clock=new ManualClock();var s=New(clock,PilotTask.VisualSearch,60);Ready(s,clock);Formal(s,clock);Present(s,clock);var trial=s.CurrentTrial;
