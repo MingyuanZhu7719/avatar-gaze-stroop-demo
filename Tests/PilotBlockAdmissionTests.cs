@@ -44,6 +44,52 @@ namespace AvatarStroop.Tests
 
         public static void Register(TestSuite suite)
         {
+            suite.Run("Pilot target preview tolerates a controller dropout only while response is impossible", () =>
+            {
+                var p=new PilotParticipantTracking();
+                Check.Equal(null,p.Observe(10,true,true,true,true));Check.True(p.Changed);
+                Check.Equal(null,p.Observe(10.02,true,true,false,true));Check.True(p.Changed);
+                Check.Equal(null,p.Observe(10.8,true,true,false,true));Check.True(!p.Changed);
+                Check.Near(.78,p.LossSeconds);
+                Check.Equal(null,p.Observe(11.4,true,true,true,true));Check.True(p.Changed);
+                Check.Equal(null,p.Observe(11.5,true,true,true,false));
+                Check.Equal(null,p.Observe(20,true,true,false,true));
+                Check.Equal(PilotParticipantTracking.Controller,p.Observe(21.5,true,true,false,false));
+                p.Reset();
+                Check.Equal(null,p.Observe(30,true,true,false,false));
+                Check.Equal(null,p.Observe(30.299,true,true,false,false));
+                Check.Equal(PilotParticipantTracking.Controller,p.Observe(30.3,true,true,false,false));
+            });
+            suite.Run("Headset and focus loss during a preview remain faults independent of controller time", () =>
+            {
+                var p=new PilotParticipantTracking();
+                Check.Equal(null,p.Observe(0,true,true,false,true));
+                Check.Equal(null,p.Observe(.75,false,false,false,true));
+                Check.Equal(PilotParticipantTracking.Head,p.Observe(1.06,false,false,false,true));
+                Check.Equal(null,p.Observe(1.1,true,true,false,false));
+                Check.Equal(null,p.Observe(1.12,true,false,false,true));
+                Check.Equal(PilotParticipantTracking.Focus,p.Observe(1.43,true,false,false,true));
+                p.Reset();
+                Check.Equal(null,p.Observe(2,true,true,true,false));
+                Check.Throws<ArgumentOutOfRangeException>(()=>p.Observe(double.NaN,true,false,false,true));
+            });
+            suite.Run("Pilot clock belongs to the timed block and clears at interruption or normal completion", () =>
+            {
+                foreach(bool interrupt in new[]{false,true})
+                {
+                    var clock=new ManualClock();
+                    var session=Ready(clock,PilotCondition.Live,true);
+                    session.BeginBlock();Check.Equal((ushort)0,session.BlockSecondsRemaining);
+                    clock.Advance(5);session.Tick();Check.Equal((ushort)120,session.BlockSecondsRemaining);
+                    clock.Advance(26.7);session.Tick();Check.Equal((ushort)94,session.BlockSecondsRemaining);
+                    if(interrupt)session.InterruptBlock(PilotParticipantTracking.Controller);
+                    else{clock.Advance(93.4);session.Tick();}
+                    Check.Equal(interrupt?PilotPhase.Rest:PilotPhase.Celebration,session.Phase);
+                    Check.Equal(interrupt,session.InterruptedRest);
+                    Check.Equal((ushort)0,session.BlockSecondsRemaining);
+                    if(interrupt){clock.Advance(31);session.Continue();Check.True(session.IsRetest&&!session.InterruptedRest);}
+                }
+            });
             suite.Run("Pilot observer loses stale pose and status but keeps the final non-sharing message", () =>
             {
                 var status = new PilotPeerStatus();

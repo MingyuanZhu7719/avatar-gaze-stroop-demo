@@ -16,7 +16,7 @@ namespace AvatarStroop.Core
 
     public sealed class PilotConfiguration
     {
-        public const string PresentationVersion="seminar-room-1-metaperson-5";
+        public const string PresentationVersion="seminar-room-2-snow-metaperson-5";
         public const string OperatorPromptPolicy="formal_live_only";
         public const string Version="contingency-pilot-v1";
         public const string AllocationVersion="contingency-williams-v1";

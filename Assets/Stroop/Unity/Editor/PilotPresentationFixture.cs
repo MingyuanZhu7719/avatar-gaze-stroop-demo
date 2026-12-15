@@ -32,8 +32,13 @@ namespace AvatarStroop.Unity.Editor
             camera.clearFlags=CameraClearFlags.SolidColor;camera.backgroundColor=new Color(.035f,.045f,.06f);
             camera.stereoTargetEye=StereoTargetEyeMask.None;
             var view=new GameObject("SyntheticPilotClassroom").AddComponent<WorldSpaceExperimentView>();
-            view.Initialize(camera,Actor.Participant);view.ConfigurePilotObserver(false);
-            camera.transform.SetPositionAndRotation(WorldSpaceExperimentView.CenteredParticipantReference,Quaternion.identity);
+            view.Initialize(camera,Actor.Participant);
+            // Enter through the same mannequin preview used by the player.
+            view.SetViveUnconfiguredPreview("Waiting for the headset.");
+            Require(view.AvatarRoot.gameObject.activeSelf,"preflight mannequin was not present");
+            view.ConfigurePilotObserver(false);
+            Require(!view.AvatarRoot.gameObject.activeSelf,"unposed mannequin leaked into pilot setup");
+            camera.transform.SetPositionAndRotation(WorldSpaceExperimentView.PilotParticipantEyePosition,Quaternion.identity);
             view.SetPresentationAvailable(true);return view;
         }
         static Transform Named(WorldSpaceExperimentView view,string name)
@@ -114,10 +119,20 @@ namespace AvatarStroop.Unity.Editor
             Require(Vector3.Distance((left.position+right.position)*.5f,anchor)<.0001f,"eye anchor shifted");
             foreach(var part in view.AvatarRoot.GetComponentsInChildren<Renderer>(true))
                 if(part.enabled)Require(part.sharedMaterial!=null&&part.sharedMaterial.shader.isSupported,"avatar shader unavailable");
+            Require(Mathf.Abs(originalPosition.y-anchor.y)<.0001f&&anchor.x>WorldSpaceExperimentView.TaskDisplayPosition.x+1,
+                "operator station is elevated or overlaps the participant board");
+            var shoes=Named(view,"Shoes").GetComponent<Renderer>();
+            Require(Mathf.Abs(shoes.bounds.min.y-.008f)<.003f&&
+                Mathf.Abs(Named(view,"Foot contact").position.y-.009f)<.001f,"feet detached from floor");
             Render(view,"studio-participant");
+            camera.fieldOfView=78;
+            camera.transform.rotation=Quaternion.Euler(16,18,0);
+            Render(view,"studio-full-length");
             camera.fieldOfView=76;
             camera.transform.rotation=Quaternion.Euler(8,-46,0);
             Render(view,"studio-daylight");
+            camera.transform.rotation=Quaternion.Euler(0,-90,0);
+            Render(view,"studio-snow");
             camera.transform.rotation=Quaternion.Euler(8,92,0);
             Render(view,"studio-seating");
             camera.fieldOfView=25;
@@ -142,7 +157,7 @@ namespace AvatarStroop.Unity.Editor
             camera.fieldOfView=fov;
             Render(view,"studio-participant-board-gaze");
             var q=view.PilotObserverFacing;
-            var gaze=(WorldSpaceExperimentView.CenteredParticipantReference-anchor).normalized;
+            var gaze=(WorldSpaceExperimentView.PilotParticipantEyePosition-anchor).normalized;
             view.ApplyPilotAvatar(new Vec3(anchor.x,anchor.y,anchor.z),new Rotation(q.x,q.y,q.z,q.w),
                 new Vec3(gaze.x,gaze.y,gaze.z),true,true,true);
         }
@@ -166,7 +181,7 @@ namespace AvatarStroop.Unity.Editor
                 for(int j=0;j<10;j++)Answer(s,clock);
                 s.Continue();s.SetLiveEyeAvailability(true);s.BeginBlock();clock.Now+=5;s.Tick();
                 var frame=new PilotPeerFrame { Phase="Formal",Task=task.ToString(),Condition="Live",
-                    SharePose=true,HeadValid=true,EyeValid=true,ParticipantReadiness=PilotReadiness.Ready };
+                    SharePose=true,HeadValid=true,EyeValid=true,BlockSecondsRemaining=s.BlockSecondsRemaining,ParticipantReadiness=PilotReadiness.Ready };
                 for(int j=0;j<24;j++)
                 {
                     if(s.TargetPreviewActive)
@@ -248,6 +263,9 @@ namespace AvatarStroop.Unity.Editor
             for(int i=0;i<2;i++)
             {
                 view.ShowPilotRecordingChoice(i);
+                view.ApplyPilotAvatar(new Vec3(.75,1.55,1.9),Rotation.Identity,new Vec3(0,0,1),true,true,true);
+                Require(!view.AvatarRoot.gameObject.activeInHierarchy&&!view.PilotAvatarGazeValid,
+                    "recording choice exposed a head, body or shadow");
                 Render(view,"recording-choice-"+(i+1));
                 string choice=VisibleText(view).Replace("\n"," ");
                 Require(choice.Contains("Choice "+(i+1)+" of 2")&&choice.Contains("Trigger: agree")&&
@@ -345,6 +363,14 @@ namespace AvatarStroop.Unity.Editor
             {
                 typeof(ViveStroopDevelopmentBootstrap).GetProperty("PilotOperator",flags).SetValue(owner,observer);
                 Invoke(owner,"PreparePilotView");
+                Require(!view.AvatarRoot.gameObject.activeSelf,"saved-scene preview exposed a disassembled avatar");
+                var before=view.PilotCamera.transform;
+                before.position=new Vector3(.61f,1.972f,2.476f);
+                var looking=before.rotation;
+                Invoke(rig,"AlignPilotPosition",observer);
+                var expected=observer?view.PilotObserverEyePosition:WorldSpaceExperimentView.PilotParticipantEyePosition;
+                Require(Vector3.Distance(before.position,expected)<.0001f&&Mathf.Abs(before.position.y-1.55f)<.0001f&&
+                    Quaternion.Angle(before.rotation,looking)<.01f,"standing or seated headset changed eye level or rotation");
                 Require(view.Role==(observer?Actor.Operator:Actor.Participant),"pilot preparation kept the wrong display role");
                 Require(view.GetComponentsInChildren<Transform>(true).Count(x=>x.name=="ViveControllerLegend")==1,
                     "pilot preparation duplicated or omitted the fixed controller legend");
@@ -368,6 +394,14 @@ namespace AvatarStroop.Unity.Editor
             {
                 typeof(ViveStroopDevelopmentBootstrap).GetProperty("PilotOperator",flags).SetValue(owner,observer);
                 Invoke(owner,"PreparePilotView");
+                Require(!view.AvatarRoot.gameObject.activeSelf,"saved-scene preview exposed a disassembled avatar");
+                var before=view.PilotCamera.transform;
+                before.position=new Vector3(.61f,1.972f,2.476f);
+                var looking=before.rotation;
+                Invoke(rig,"AlignPilotPosition",observer);
+                var expected=observer?view.PilotObserverEyePosition:WorldSpaceExperimentView.PilotParticipantEyePosition;
+                Require(Vector3.Distance(before.position,expected)<.0001f&&Mathf.Abs(before.position.y-1.55f)<.0001f&&
+                    Quaternion.Angle(before.rotation,looking)<.01f,"standing or seated headset changed eye level or rotation");
                 try
                 {
                     owner.PrepareInputBeforeXr();
@@ -443,11 +477,13 @@ namespace AvatarStroop.Unity.Editor
                 view.ApplyPilotSession(session,3,0);
                 if(task==PilotTask.VisualSearch)
                 {
-                    Require(!view.PilotTrialVisible,"target preview was marked as an answerable array");Render(view,"visual-search-cue");
+                    for(int pass=0;pass<4;pass++)view.ApplyPilotSession(session,3,0);
+                    Require(view.PilotTargetVisible&&!view.PilotTrialVisible,"target preview was marked as an answerable array");Render(view,"visual-search-cue");
                     for(int i=0;i<4;i++)
                     {
                         clock.Now+=2;session.Tick();view.ApplyPilotSession(session,3,0);
-                        Require(view.PilotTrialVisible,"search array remained held after its preview");
+                        for(int pass=0;pass<4;pass++)view.ApplyPilotSession(session,3,0);
+                        Require(view.PilotTrialVisible&&!view.PilotTargetVisible,"search array remained held after its preview");
                         int size=session.CurrentTrial.Stimulus.VisualSearch.SetSize;
                         int visible=view.GetComponentsInChildren<Transform>(true).Count(x=>x.name.StartsWith("SearchSlot",StringComparison.Ordinal)&&x.gameObject.activeInHierarchy);
                         Require(visible==size,"search backpack count mismatch");Render(view,"visual-search-"+size);
@@ -460,7 +496,9 @@ namespace AvatarStroop.Unity.Editor
                     var word=Named(view,"Stimulus").GetComponent<TextMesh>();
                     if(task==PilotTask.SameDirection||task==PilotTask.OppositeDirection)
                     {
-                        Require(new[]{"↑","→","↓","←"}.Contains(word.text),"direction task did not draw an arrow");
+                        string arrow=word.text;
+                        for(int pass=0;pass<4;pass++)view.ApplyPilotSession(session,3,0);
+                        Require(word.text==arrow&&new[]{"↑","→","↓","←"}.Contains(word.text),"direction task did not draw a stable arrow");
                         Require(word.color==Color.white,"direction arrow inherited a colour cue");
                         var legend=Named(view,"ViveControllerLegend");Require(legend==null||!legend.gameObject.activeInHierarchy,"direction task shows colour mapping");
                     }
@@ -489,7 +527,7 @@ namespace AvatarStroop.Unity.Editor
                 Readable(view,"phaseText",20);Readable(view,"messageText",20);Readable(view,"previewInputText",17);
                 session.Continue();session.SetLiveEyeAvailability(true);session.BeginBlock();clock.Now+=5;session.Tick();view.ApplyPilotSession(session,3,0);
                 var legend=Named(view,"ViveControllerLegend");Require(legend==null||!legend.gameObject.activeInHierarchy,"showHints=false did not hide the formal legend");
-                var p=view.PilotObserverEyePosition;var q=view.PilotObserverFacing;var gaze=(WorldSpaceExperimentView.CenteredParticipantReference-p).normalized;
+                var p=view.PilotObserverEyePosition;var q=view.PilotObserverFacing;var gaze=(WorldSpaceExperimentView.PilotParticipantEyePosition-p).normalized;
                 view.ApplyPilotAvatar(new Vec3(p.x,p.y,p.z),new Rotation(q.x,q.y,q.z,q.w),new Vec3(gaze.x,gaze.y,gaze.z),true,true,true);
                 Require(view.AvatarRoot.gameObject.activeInHierarchy&&!view.HeadHeld&&!view.EyesHeld,"valid avatar pose failed");
                 if(session.Task==PilotTask.InkColour) StudioChecks(view);
@@ -622,11 +660,11 @@ namespace AvatarStroop.Unity.Editor
                 view.SetPilotOperatorState(new PilotPeerFrame{Phase="Countdown"});
                 Require(!VisibleText(view).Contains("Block starts in"),"exam labelled as a formal block");
                 view.SetPilotOperatorState(new PilotPeerFrame{Phase="Formal",Task="InkColour",SharePose=true,
-                    ParticipantReadiness=PilotReadiness.Ready},PilotReadiness.Ready);
-                view.ApplyPilotAvatar(new Vec3(-.5,1.6,0),Rotation.Identity,new Vec3(0,0,1),true,true,true);
+                    BlockSecondsRemaining=94,HeadValid=true,ParticipantReadiness=PilotReadiness.Ready},PilotReadiness.Ready);
+                view.ApplyPilotAvatar(new Vec3(-.5,1.55,0),Rotation.Identity,new Vec3(0,0,1),true,true,true);
                 Require(!Named(view,"Stimulus").gameObject.activeInHierarchy,"observer can see stimulus");
                 Require(!view.PilotTrialVisible,"observer is allowed to respond");Render(view,"observer-participant");
-                Require(VisibleText(view).Contains("Block in progress")&&!VisibleText(view).Contains("InkColour"),"operator status leaked a task or omitted the phase");
+                Require(VisibleText(view).Contains("Block in progress")&&VisibleText(view).Contains("1:34 left")&&!VisibleText(view).Contains("InkColour"),"operator status leaked a task or omitted the phase");
                 Readable(view,"phaseText",17);Readable(view,"messageText",17);
                 CheckLiveBoard(view);
                 view.SetPilotOperatorState(new PilotPeerFrame{Phase="Formal",Task="VisualSearch",SharePose=false,
@@ -634,6 +672,9 @@ namespace AvatarStroop.Unity.Editor
                 view.ApplyPilotAvatar(new Vec3(),Rotation.Identity,new Vec3(),false,false,false);
                 Require(!view.AvatarRoot.gameObject.activeInHierarchy,"no-avatar monitor shows live participant");Render(view,"observer-status-only");
                 Require(VisibleText(view).Contains("Status only.")&&!VisibleText(view).Contains("VisualSearch"),"operator cannot distinguish status-only view");
+                view.SetPilotOperatorState(new PilotPeerFrame{Phase="Rest",InterruptedRest=true});
+                Require(VisibleText(view).Contains("Block interrupted")&&!VisibleText(view).Contains("1:34"),"operator missed interruption");
+                Render(view,"observer-interrupted");
                 view.SetPilotOperatorState(new PilotPeerFrame{Phase="PrivatePayload",Condition="Yoked"});
                 Require(!VisibleText(view).Contains("PrivatePayload")&&VisibleText(view).Contains("Waiting for status"),"unknown network phase printed verbatim");
                 view.SetPilotOperatorState(null);

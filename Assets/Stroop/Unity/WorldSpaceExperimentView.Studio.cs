@@ -139,7 +139,7 @@ namespace AvatarStroop.Unity
             var outdoors = Primitive("Alpine daylight",PrimitiveType.Quad,studioRoot,
                 new Vector3(-6.2f,1.68f,.7f),new Vector3(36,22,1),Color.white);
             outdoors.transform.localRotation = Quaternion.Euler(0,90,0);
-            SetupStudioRenderer(outdoors.GetComponent<MeshRenderer>(),StudioMaterial("StudioWindow","Room/Valley"));
+            SetupStudioRenderer(outdoors.GetComponent<MeshRenderer>(),StudioMaterial("StudioWindow","Room/SnowPeaks"));
             LoadStudioPerson();
         }
 

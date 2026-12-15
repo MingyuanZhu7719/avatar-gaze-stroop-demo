@@ -82,17 +82,17 @@ namespace AvatarStroop.Unity
             SendPilotPose(live && ready, pilotStateKey, showingLive ? pilotSession.Task.ToString() : "",
                 phase.ToString(), pilotSession.Condition.ToString(), false,
                 pilotSession.IsBlockCountdown ? (byte)Math.Max(1, Math.Ceiling(pilotSession.CountdownRemaining)) : (byte)0,
-                readiness, delayed, prompt);
+                readiness, delayed, prompt, pilotSession.BlockSecondsRemaining, pilotSession.InterruptedRest);
         }
 
         void SendPilotPose(bool share, string key, string task, string phase, string condition,
             bool operatorReady = false, byte countdown = 0,
             PilotReadiness participantReadiness = PilotReadiness.Unknown, bool participantLinkDelayed = false,
-            PilotPrompt prompt = null)
+            PilotPrompt prompt = null, ushort remaining = 0, bool interruptedRest = false)
         {
             if (pilotLink == null || !pilotLink.Connected) return;
             string state = key + "/" + phase + "/" + share + "/" + operatorReady + "/" + countdown +
-                "/" + participantReadiness + "/" + participantLinkDelayed;
+                "/" + participantReadiness + "/" + participantLinkDelayed + "/" + remaining + "/" + interruptedRest;
             bool samePrompt = prompt == null ? pilotLastPrompt == null : prompt.SameDisplay(pilotLastPrompt);
             if (sharedClock.Now < pilotNextSend && state == pilotLastState && samePrompt) return;
             pilotLastPrompt = prompt;
@@ -106,6 +106,7 @@ namespace AvatarStroop.Unity
             {
                 StateKey = key, Task = task, Phase = phase, Condition = condition, SharePose = share,
                 OperatorReady = operatorReady, CountdownSeconds = countdown,
+                BlockSecondsRemaining = remaining, InterruptedRest = interruptedRest,
                 ParticipantReadiness = participantReadiness, ParticipantLinkDelayed = participantLinkDelayed
             };
             // Do not even populate pose fields in status-only messages. The codec

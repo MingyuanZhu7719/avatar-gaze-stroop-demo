@@ -17,6 +17,7 @@ namespace AvatarStroop.Unity
         static readonly Rect PilotTitle=new Rect(.06f,.048f,.88f,.116f);
         static readonly Rect PilotAction=new Rect(.06f,.775f,.88f,.185f);
         int pilotRecordingChoice=-1;
+        PilotTrial pilotHintTrial;
         Transform pilotDivider,pilotSelection,pilotScale;
         TextMesh[] pilotScaleValues;
         static readonly Color PilotAttention = new Color(1f, .79f, .39f);
@@ -94,6 +95,10 @@ namespace AvatarStroop.Unity
             var area=new Rect(-FixedMenuWidth*.5f,-FixedMenuHeight*.5f,FixedMenuWidth,FixedMenuHeight);
             bool notice=!String.IsNullOrEmpty(pilotNoticeTitle)||!String.IsNullOrEmpty(pilotNoticeBody);
             bool trial=!pilotObserver&&!notice&&pilotSession!=null&&IsPilotTrial(pilotSession.Phase);
+            // Trial hints are fixed on the board, independent of camera pose.
+            // Keep re-laying out notices, transitions and the observer status.
+            if(trial&&pilotDisplayedTrial!=null&&ReferenceEquals(pilotHintTrial,pilotDisplayedTrial))return;
+            pilotHintTrial=trial?pilotDisplayedTrial:null;
             ClearPilotPanel(area,!pilotObserver&&!trial);
             if(trial){RefreshPilotHints();return;}
             HidePilotTaskContent();
@@ -138,7 +143,9 @@ namespace AvatarStroop.Unity
                     }
                     PilotNumber(area,Math.Max(1,Math.Ceiling(pilotSession.CountdownRemaining)).ToString("0",CultureInfo.InvariantCulture));
                     PilotLine(phaseText,pilotSession.EyeRecordingRequested?"Block starts in":"Practice exam starts in",area,PilotTitle,.090f,PilotAccent,true);
-                    PilotLine(messageText,PilotTaskName(pilotSession.Task),area,new Rect(.06f,.65f,.88f,.14f),.09f,Color.white,true);
+                    string subtitle=PilotTaskName(pilotSession.Task);
+                    if(pilotSession.IsBlockCountdown)subtitle+="   "+PilotDuration(pilotSession.Configuration.BlockSeconds);
+                    PilotLine(messageText,subtitle,area,new Rect(.06f,.65f,.88f,.14f),.09f,Color.white,true);
                     break;
                 case PilotPhase.Celebration:
                     LayoutPilotCelebration(area,"Block complete!","A few short questions are next.",6-pilotSession.CelebrationRemaining);
@@ -146,7 +153,7 @@ namespace AvatarStroop.Unity
                 case PilotPhase.Questionnaire:LayoutPilotRating(area);break;
                 case PilotPhase.Rest:
                     double remaining=Math.Ceiling(pilotSession.RestRemaining);
-                    LayoutPilotPage(area,"Take a break",remaining>0?
+                    LayoutPilotPage(area,pilotSession.InterruptedRest?"Block interrupted":"Take a break",remaining>0?
                         "Rest for "+remaining.ToString("0",CultureInfo.InvariantCulture)+(remaining==1?" more second.":" more seconds."):"You can continue now.",
                         remaining>0?"Take longer if you like.":"Pull the trigger when ready.");
                     restResponseVisible=remaining<=0;
@@ -288,6 +295,12 @@ namespace AvatarStroop.Unity
             PilotLine(value, PilotReadinessRules.Caption(state), area, new Rect(.42f, y, .545f, .087f), .076f, colour);
         }
 
+        static string PilotDuration(double seconds)
+        {
+            int total=(int)Math.Ceiling(seconds);
+            return (total/60).ToString(CultureInfo.InvariantCulture)+":"+(total%60).ToString("00",CultureInfo.InvariantCulture);
+        }
+
         void LayoutPilotObserver(Rect area, bool notice)
         {
             // Keep the existing camera-relative strip below the participant's
@@ -308,10 +321,20 @@ namespace AvatarStroop.Unity
             string title = PilotObserverActivity(pilotPeer?.Phase);
             string hint = pilotPeer == null ? "Waiting for participant." :
                 pilotPeer.SharePose ? "Observe naturally. No hints." : "Status only. No participant view.";
+            // Only a fresh participant status supplies the clock. A stale
+            // feed never counts down independently or predicts completion.
+            bool running=pilotPeer?.Phase==nameof(PilotPhase.Formal)&&pilotPeer.BlockSecondsRemaining>0;
+            if (running) title+="   "+PilotDuration(pilotPeer.BlockSecondsRemaining)+" left";
+            if (pilotPeer?.InterruptedRest==true)
+            {
+                title="Block interrupted";
+                hint="Rest break before continuing.";
+            }
             if (delayed)
             {
                 title = pilotParticipantDelayed ? "Waiting for updates" : "Return signal delayed";
-                hint = pilotPeer?.Phase == nameof(PilotPhase.Formal) ? "Task continues." : "Waiting for an update.";
+                hint = running ? "Task continues. "+PilotDuration(pilotPeer.BlockSecondsRemaining)+" left" :
+                    pilotPeer?.Phase == nameof(PilotPhase.Formal) ? "Task continues." : "Waiting for an update.";
             }
             else if (pilotPeer?.Phase == nameof(PilotPhase.BlockReady))
                 hint = "Starts when both are ready.";

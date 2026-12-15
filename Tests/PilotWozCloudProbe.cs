@@ -142,10 +142,11 @@ namespace AvatarStroop.Tests
                 var key="synthetic:prompts:"+task;
                 var sent=Frame(key,true,"Live");sent.Task=task.ToString();
                 Action<PilotPrompt> transfer=prompt=>{
-                    sent.Prompt=prompt;
+                    sent.Prompt=prompt;sent.BlockSecondsRemaining=s.BlockSecondsRemaining;
                     long floor=op.Latest?.Sequence??-1;
                     var timer=Stopwatch.StartNew();long next=0;
                     Until(()=>op.Latest!=null&&op.Latest.Sequence>floor&&op.Latest.StateKey==key&&
+                        op.Latest.BlockSecondsRemaining==sent.BlockSecondsRemaining&&sent.BlockSecondsRemaining>0&&
                         op.Latest.Task==sent.Task&&(prompt==null?op.Latest.Prompt==null:prompt.SameDisplay(op.Latest.Prompt)),()=>{
                             service();
                             if(timer.ElapsedMilliseconds<next)return;
@@ -354,6 +355,7 @@ namespace AvatarStroop.Tests
                             next=pc.Now+1.0/30;
                             var o=Frame(key,true,"Live");var p=Frame(key,true,"Live");
                             p.Task=liveSession.Task.ToString();
+                            p.BlockSecondsRemaining=liveSession.BlockSecondsRemaining;
                             p.Prompt=PilotPrompt.Capture(liveSession,false,true);
                             o.EyeValid=p.EyeValid=!dropEyes;
                             Require(op.Send(o)&&participant.Send(p),"live_send");
@@ -414,6 +416,7 @@ namespace AvatarStroop.Tests
                         liveSession.FormalStartTime==originalStart,"dispatcher_recovery_failed");
                     Console.WriteLine("pilot_cloud forced_dispatcher_stall_ms="+Milliseconds(stall)+
                         " stale_gaze=0 answer_preserved=1 recovered_both=1");
+                    ushort lastRemaining=121;int timerChanges=0;
                     var receiptsO=new LiveReceipts();var receiptsP=new LiveReceipts();
                     receiptsO.Observe(op.Latest);receiptsP.Observe(participant.Latest);
                     var live=Stopwatch.StartNew();int expiredO=0,expiredP=0;
@@ -455,6 +458,12 @@ namespace AvatarStroop.Tests
                         {
                             Require(of.SharePose&&of.HeadValid&&of.EyeValid&&of.Position.Y==1.6&&
                                 of.StateKey==key&&of.Phase=="Formal","invalid_operator_snapshot");
+                            Require(of.BlockSecondsRemaining<=lastRemaining,"observer_clock_reversed");
+                            if(of.BlockSecondsRemaining!=lastRemaining)
+                            {
+                                timerChanges++;
+                                lastRemaining=of.BlockSecondsRemaining;
+                            }
                             receiptsO.Observe(of);
                         }
                         if(pf==null)missingP++;
@@ -476,6 +485,8 @@ namespace AvatarStroop.Tests
                         Thread.Sleep(5);
                     }
                     if(liveSeconds==120)Require(liveSession.Phase==PilotPhase.Celebration,"missing_fixed_deadline");
+                    Require(timerChanges>1&&lastRemaining<120,"clock_did_not_progress");
+                    Console.WriteLine("pilot_cloud observer_clock_changes="+timerChanges+" last_remaining="+lastRemaining);
                     Until(()=>op.Latest!=null&&participant.Latest!=null&&
                         oc.Now<=op.Latest.ReceivedAt+ReceiptBudget&&pc.Now<=participant.Latest.ReceivedAt+ReceiptBudget,
                         exchange,5,"require_both_streams_after_measurement");

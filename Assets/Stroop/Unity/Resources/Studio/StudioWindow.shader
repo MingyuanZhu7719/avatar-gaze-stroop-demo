@@ -4,7 +4,7 @@ Shader "AvatarStroop/StudioWindow"
     {
         _Color("Glass",Color)=(1,1,1,1)
         _MainTex("Daylight",2D)="white"{}
-        _Heading("Orientation",Float)=.47
+        _Heading("Orientation",Float)=.5
     }
     SubShader
     {
@@ -45,9 +45,9 @@ Shader "AvatarStroop/StudioWindow"
             {
                 UNITY_SETUP_STEREO_EYE_INDEX_POST_VERTEX(i);
                 float3 d=normalize(i.world-_WorldSpaceCameraPos.xyz);
-                float2 uv = float2(atan2(d.z,-d.x)/(2*UNITY_PI)+_Heading, asin(d.y)/UNITY_PI+.51);
+                float2 uv = float2(atan2(d.z,-d.x), 2*asin(clamp(d.y,-1,1)))*(.58/UNITY_PI) + float2(_Heading,.59);
                 half3 c = tex2D(_MainTex,uv).rgb;
-                c = lerp(c,half3(.79,.865,.90),.17);
+                c = lerp(c,half3(.79,.865,.90),.075);
                 return half4(saturate(c*_Color.rgb),1);
             }
             ENDCG

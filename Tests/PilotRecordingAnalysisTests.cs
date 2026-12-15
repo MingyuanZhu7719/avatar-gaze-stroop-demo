@@ -276,10 +276,10 @@ namespace AvatarStroop.Tests
                     }
                     var report=StudyAnalysisFiles.Run(new[]{path},temp,null,CancellationToken.None);
                     var settings=Table(report,"configuration").ToDictionary(x=>x["field"],x=>x["value"]);
-                    Check.Equal("seminar-room-1-metaperson-5",settings["presentation_version"]);
+                    Check.Equal("seminar-room-2-snow-metaperson-5",settings["presentation_version"]);
                     Check.Equal("formal_live_only",settings["operator_prompt_policy"]);
                     string html=File.ReadAllText(report);
-                    Check.True(html.Contains("seminar-room-1-metaperson-5")&&html.Contains("Current stimulus during formal Live trials only"));
+                    Check.True(html.Contains("seminar-room-2-snow-metaperson-5")&&html.Contains("Current stimulus during formal Live trials only"));
                     var pair=Table(report,"contrasts").Single();Check.True(pair["flags"].Contains("live_degraded"));
                     Check.Equal("",pair["live_minus_yoked_rt_seconds"]);Check.Equal("0.25",pair["yoked_rt_median_seconds"]);
                     var audit=Table(report,"block_audit");Check.Equal(4,audit.Count);Check.Equal(2,audit.Count(x=>x["status"]=="not_reached"));
@@ -303,6 +303,7 @@ namespace AvatarStroop.Tests
                         r.RecordObservation(2,"replacement_queued",f);Check.True(r.Complete("Withdrawn"));
                     }
                     string report=StudyAnalysisFiles.Run(new[]{path},temp,null,CancellationToken.None);
+                    Check.True(File.ReadAllText(report).Contains("The exact cause was not logged."));
                     var rows=Table(report,"block_audit");Check.Equal(2,rows.Count);
                     Check.Equal("false",rows.Single(x=>x["status"]=="interrupted")["formal_started"]);
                     Check.Equal("true",rows.Single(x=>x["status"]=="queued_only")["is_retest"]);

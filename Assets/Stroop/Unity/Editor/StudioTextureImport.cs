@@ -17,6 +17,8 @@ namespace AvatarStroop.Unity.Editor
             t.anisoLevel=4;
             t.maxTextureSize=4096;
             t.textureCompression=TextureImporterCompression.CompressedHQ;
+            if(assetPath.EndsWith("/SnowPeaks.jpg",StringComparison.Ordinal))
+                t.wrapMode=TextureWrapMode.Clamp;
             if(assetPath.EndsWith("/Irradiance.png",StringComparison.Ordinal))
             {
                 t.textureCompression=TextureImporterCompression.Uncompressed;

@@ -57,6 +57,26 @@ namespace AvatarStroop.Tests
 
         public static void Register(TestSuite suite)
         {
+            suite.Run("Clip coordinates differ from visible art and height summaries count a valid frame only once", () =>
+            {
+                var first=Aoi("1","task","tracking_frame","study","geometry_version","snow",
+                    "world_origin","-.5/1.55/0","avatar_eye_origin",".75/1.97/1.9");
+                var second=Aoi("2","task","tracking_frame","study","geometry_version","snow",
+                    "world_origin","-.5/1.55/0","avatar_eye_origin",".75/1.95/1.9");
+                var g=Timeline(Frames(first,first,second)).Render;
+                Check.True(g.TrackingFrames.SetEquals(new[]{"study"}));
+                Check.Equal(2L,g.HeightPairs);Check.Near(.41,g.MeanHeightDelta.Value);
+                Check.Near(50,g.RecordedHz.Value);
+                var conflict=Aoi("2","other","tracking_frame","different","geometry_version","snow");
+                var bad=Timeline(Frames(first,second,conflict)).Render;
+                Check.Equal(1L,bad.HeightPairs);Check.Near(.42,bad.MeanHeightDelta.Value);
+                Check.True(!bad.TrackingFrames.SetEquals(new[]{"study"}));
+                var legacy=Timeline(Frames(Aoi("1","task","geometry_version","old"))).Render;
+                Check.True(legacy.TrackingFrames.SetEquals(new[]{"old"})&&!legacy.RecordedHz.HasValue);
+                var missing=Timeline(Frames(Aoi("1","task","tracking_frame","","geometry_version","snow",
+                    "avatar_eye_origin","unavailable"))).Render;
+                Check.True(missing.TrackingFrames.Count==0&&!missing.MeanHeightDelta.HasValue);
+            });
             suite.Run("Pilot capture skips only a committed callback in the same view", () =>
             {
                 var g = new PilotRenderGate();

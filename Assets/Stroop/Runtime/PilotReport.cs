@@ -11,7 +11,7 @@ namespace AvatarStroop.Runtime
     // All values from a recording are text, never markup, classes or link targets.
     internal sealed partial class PilotReport : StudyReportPage
     {
-        internal const string Version = "3.6.0";
+        internal const string Version = "3.6.1";
         static string Diff(double? s) => !s.HasValue ? "—" : (s > 0 ? "+" : "") + Ms(s);
         static string TaskName(string task)
         {
@@ -66,9 +66,24 @@ namespace AvatarStroop.Runtime
             if (b.Condition != "Live")
                 return "N/A";
             if (b.LiveDegraded == "false")
-                return "No degradation";
+                return b.FallbackSeconds > 0 ? "Brief fallback, " + N(b.FallbackSeconds, 2) + " s total" : "No sustained loss";
             return b.LiveDegraded == "true" ? "Degraded" : "Unknown";
         }
+        static string Interruption(string reason)
+        {
+            switch(reason)
+            {
+                case PilotParticipantTracking.Controller: return "Participant controller unavailable.";
+                case PilotParticipantTracking.Head: return "Participant headset tracking unavailable.";
+                case PilotParticipantTracking.Focus: return "Participant headset lost application focus.";
+                case "headset_or_focus_unavailable":
+                    return "Older combined signal. Check participant headset tracking, application focus and controller availability. The exact cause was not logged.";
+                case "operator_pose_invalid": return "The participant received no usable Operator pose for the active block.";
+                case "room_unavailable": return "The connection to the room was lost.";
+                default: return "See the interruption reason in block_audit.csv.";
+            }
+        }
+
         static string State(PilotBlockAudit b)
         {
             if (b.Completed)
@@ -177,7 +192,7 @@ namespace AvatarStroop.Runtime
                 Note(String.Join(" ", messages), true);
             if (library)
                 Note(clips.Any(c => c.Association == "live_source_match" && c.Admission == true) ?
-                "Verify playback with a different participant in a Yoked block of the same task. Check what the recipient actually sees in the headset." :
+                "Verify the source eye level, scene and recording quality before replaying the same task with a different participant. File checks alone cannot establish a usable Yoked condition." :
                 "Check the matching .yoked.csv trajectory before scheduling a Yoked block for the same task.");
             var originals = blocks.Where(b => !b.Retest && b.Purpose == "within_participant_pilot").ToList();
             if (originals.Count > 0)
@@ -218,6 +233,8 @@ namespace AvatarStroop.Runtime
                 Add("<p class='sub'>Presentation <code>", H(scene.Length == 0 ? "unreported" : scene),
                     "</code> · Observer view · ", policy == "formal_live_only" ?
                     "Current stimulus during formal Live trials only" : H(policy.Length == 0 ? "unreported" : policy), ".</p>");
+            foreach (var b in a.Audit.Where(x => x.Terminal == "block_interrupted"))
+                Note(TaskName(b.Task) + " / " + Identity(b) + " interrupted. " + Interruption(b.Reason), true);
             if (a.Audit.Count > 1)
             {
                 Add("<div class='panel'><h3>Tasks and conditions</h3>");
@@ -286,7 +303,7 @@ namespace AvatarStroop.Runtime
                 Pill(c.Meta != null ? "Valid footer" : "File check failed", c.Meta != null ? "" : "warn");
                 Pill(matched ? "Source samples matched" : assigned ? "Recipient assignment matched" : "Review source", matched ||
                     assigned ? "" : "warn");
-                Pill(c.Admission == true ? "Eligible clip" : "Eligibility unconfirmed", c.Admission == true ? "" : "warn");
+                Pill(c.Admission == true ? "File checks passed" : "Eligibility unconfirmed", c.Admission == true ? "" : "warn");
                 Add("</div>");
                 if (c.Meta != null)
                 {

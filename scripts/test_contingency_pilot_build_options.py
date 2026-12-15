@@ -35,7 +35,7 @@ class ContingencyPilotBuildOptionsTests(unittest.TestCase):
         self.assertEqual(build.PILOT_PROTOCOL, manifest["protocol"])
         self.assertEqual(build.PILOT_PROTOCOL, intent["protocol"])
         self.assertEqual("Vive-Study - Contingency Pilot", manifest["product_name"])
-        self.assertEqual("3.6.0", manifest["product_version"])
+        self.assertEqual("3.6.1", manifest["product_version"])
         self.assertEqual("contingency-pilot-v1", manifest["protocol"])
         self.assertEqual(["InkColour", "WordMeaning", "SameDirection", "OppositeDirection", "VisualSearch"], manifest["available_tasks"])
         self.assertEqual(["Live", "Yoked", "SustainedGaze", "NoAvatar"], manifest["available_conditions"])
@@ -56,7 +56,7 @@ class ContingencyPilotBuildOptionsTests(unittest.TestCase):
 
     def test_pilot_guide_states_actual_tasks_recording_boundaries_and_pending_acceptance(self):
         guide = build.start_here_text(guide="SYNTHETIC PILOT GUIDE", pilot=True)
-        for text in ("3.6.0", "contingency-pilot-v1", "Operator PC", "Participant PC", "Study", "Source library",
+        for text in ("3.6.1", "contingency-pilot-v1", "Operator PC", "Participant PC", "Study", "Source library",
                      "Ink colour", "Word meaning", "Same direction", "Opposite direction", "Visual search",
                      "Live WoZ", "Yoked replay", "sustained gaze", "no avatar",
                      "formal windows", "independently acquired source clip", "contingency-pilot.enabled",

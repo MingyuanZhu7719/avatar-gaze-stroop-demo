@@ -18,6 +18,9 @@ namespace AvatarStroop.Runtime
         // formal countdown. Neither field requires a pose in non-Live blocks.
         public bool OperatorReady;
         public byte CountdownSeconds;
+        // Participant clock/status only, with no trial count, score or response.
+        public ushort BlockSecondsRemaining;
+        public bool InterruptedRest;
         // Participant equipment only. No free text, button values or answers.
         public PilotReadiness ParticipantReadiness;
         public bool ParticipantLinkDelayed;
@@ -29,6 +32,8 @@ namespace AvatarStroop.Runtime
             var copy = (PilotPeerFrame)MemberwiseClone();
             copy.NetworkHeld = true;
             copy.Prompt = null;
+            copy.BlockSecondsRemaining = 0;
+            copy.InterruptedRest = false;
             copy.EyeValid = copy.OperatorReady = false;
             copy.EyeDirection = new Vec3();
             copy.EchoSequence = null;
@@ -141,7 +146,8 @@ namespace AvatarStroop.Runtime
             PilotPeerFrame frame;
             if(bytes==null||!PilotWozLink.TryDecode(bytes,bytes.Length,out frame)||
                 (isOperator ? frame.EchoSequence.HasValue||frame.OperatorReady :
-                    frame.Prompt!=null||frame.CountdownSeconds!=0||frame.ParticipantReadiness!=PilotReadiness.Unknown||frame.ParticipantLinkDelayed))
+                    frame.Prompt!=null||frame.CountdownSeconds!=0||frame.BlockSecondsRemaining!=0||frame.InterruptedRest||
+                    frame.ParticipantReadiness!=PilotReadiness.Unknown||frame.ParticipantLinkDelayed))
             {error="invalid_pilot_packet";return false;}
             lastReceipt=receipt;
             if(ended||frame.Sequence<=highest)return true;
@@ -163,7 +169,7 @@ namespace AvatarStroop.Runtime
 
     public sealed class PilotWozLink : IDisposable
     {
-        const int Magic=0x35545043;
+        const int Magic=0x36545043;
         internal const int MaximumPacketBytes=4096;
         // Local time since receipt, not RTT. These classify signal quality.
         // A delayed signal cannot confirm readiness or supply measured gaze.
@@ -256,6 +262,7 @@ namespace AvatarStroop.Runtime
                 w.Write(f.StateKey??"");w.Write(f.Task??"");w.Write(f.Phase??"");w.Write(f.Condition??"");
                 w.Write(f.SharePose);w.Write(f.SharePose&&f.HeadValid);w.Write(f.SharePose&&f.EyeValid);
                 w.Write(f.OperatorReady);w.Write(f.CountdownSeconds);
+                w.Write(f.BlockSecondsRemaining);w.Write(f.InterruptedRest);
                 w.Write((byte)f.ParticipantReadiness);w.Write(f.ParticipantLinkDelayed);
                 PilotPrompt.Write(w,f.Prompt);
                 if(f.SharePose)
@@ -281,6 +288,7 @@ namespace AvatarStroop.Runtime
                     var p=new PilotPeerFrame{Sequence=r.ReadInt64(),SentAt=r.ReadDouble(),StateKey=ReadText(r,200),Task=ReadText(r,40),Phase=ReadText(r,40),Condition=ReadText(r,40),
                         SharePose=ReadBool(r),HeadValid=ReadBool(r),EyeValid=ReadBool(r),
                         OperatorReady=ReadBool(r),CountdownSeconds=r.ReadByte(),
+                        BlockSecondsRemaining=r.ReadUInt16(),InterruptedRest=ReadBool(r),
                         ParticipantReadiness=(PilotReadiness)r.ReadByte(),ParticipantLinkDelayed=ReadBool(r),Prompt=PilotPrompt.Read(r)};
                     if(!HeaderValid(p))return false;
                     if(p.SharePose)
@@ -311,6 +319,9 @@ namespace AvatarStroop.Runtime
                 (f.Condition=="Live"&&(!f.SharePose||!f.HeadValid))))return false;
             if(f.CountdownSeconds!=0&&(f.OperatorReady||f.CountdownSeconds>5||f.Phase!="Countdown"||
                 String.IsNullOrEmpty(f.Condition)))return false;
+            if(f.BlockSecondsRemaining!=0&&(f.BlockSecondsRemaining>3600||f.Phase!="Formal"||
+                String.IsNullOrEmpty(f.Condition)||f.EchoSequence.HasValue))return false;
+            if(f.InterruptedRest&&f.Phase!="Rest")return false;
             return !f.SharePose||f.Condition=="Live"&&SharingPhase(f.Phase);
         }
         static bool EnumName<T>(string value,bool allowEmpty) where T:struct

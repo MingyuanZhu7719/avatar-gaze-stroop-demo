@@ -105,6 +105,7 @@ Device availability and fault fields at each recorded state change or update.
 
 frame_qc.csv
 raw_rows counts source rows. unique_frames counts identified frames. duplicate_rows counts excess rows and repeated_frames counts distinct frames with repeats. conflict_frames counts conflicting frame groups. Frame-level counts stay blank when the stream has no frame IDs. selected identifies the formal analysis stream. outside_formal_rows are excluded from formal invalid counts.
+recorded_frame_hz uses the interval between the first and last distinct recorded render frames. It does not measure native eye sample rate or display refresh. Each paired height row contains both the headset centre and the visible avatar eye midpoint, in virtual metres. avatar_minus_head_mean_m is positive for an elevated avatar. Repeated callbacks count once. Conflicting frames contribute no height. These values describe setup and do not change trial eligibility.
 
 frame_anomalies.csv
 Original sequence numbers and reasons for uncertain or conflicting frame identity.
@@ -139,7 +140,7 @@ live_timeline.csv
 Events in local clock order. value_seconds is RT for trials, duration for fallback and peak age for a held pose.
 
 clip_quality.csv
-Optional trajectory file, footer, source association and eligibility checks.
+Optional trajectory file, footer, source association and eligibility checks. Match the trajectory coordinate frame to tracking_frame. Earlier recordings used geometry_version for the same purpose. The rendered scene now has a separate version. Verify comparable eye height, presentation, observer and protocol before using a technically complete trajectory.
 
 replay_quality.csv and replay_events.csv
 Per-block playback status and recorded assignment and playback fields. observed_to_end describes log evidence only.

@@ -180,6 +180,12 @@ namespace AvatarStroop.Runtime
             Stat("Duplicate rows", r.Legacy ? "Unknown" : N(r.Redundant));
             Stat("Conflicting frames", r.Legacy ? "Unknown" : N(r.Conflicts));
             Add("</div>");
+            if(r.RecordedHz.HasValue)
+                Add("<p>Recorded render frames per second <b>",N(r.RecordedHz,1),"</b>. This rate describes the recorded view, independent of the eye tracker's native sample rate.</p>");
+            if(avatar&&r.HeightPairs>0)
+                Add("<p>Mean virtual height across ",N(r.HeightPairs)," paired views · Participant headset ",
+                    N(r.MeanHeadY,3)," m · Avatar eyes ",N(r.MeanEyeY,3)," m · Avatar minus headset <b>",
+                    N(r.MeanHeightDelta*100,1)," cm</b>. Review eye level and headset fit before reusing a trajectory.</p>");
             if (r.Legacy)
                 Note("This older recording has no frame IDs. Counts below refer to rows. The number of distinct frames is unknown.", true);
             else if (r.Missing + r.Invalid > 0 || r.Conflicts > 0)

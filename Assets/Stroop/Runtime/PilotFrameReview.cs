@@ -24,6 +24,7 @@ namespace AvatarStroop.Runtime
             internal string Reason, IdIssue;
             internal PilotGazeAnalysis.Frame Frame;
             internal bool Conflict, Repeated;
+            internal double? HeadY, AvatarEyeY;
         }
 
         internal sealed class Stream
@@ -32,7 +33,13 @@ namespace AvatarStroop.Runtime
             internal readonly List<Entry> Ordered = new List<Entry>();
             internal readonly PilotAoiSummary Aoi = new PilotAoiSummary();
             internal string Phase, Camera, View;
-            internal readonly HashSet<string> Geometries = new HashSet<string>(StringComparer.Ordinal);
+            internal readonly HashSet<string> TrackingFrames = new HashSet<string>(StringComparer.Ordinal);
+            internal long HeightPairs;
+            internal double HeadSum, EyeSum;
+            internal double? MeanHeadY => HeightPairs>0?(double?)(HeadSum/HeightPairs):null;
+            internal double? MeanEyeY => HeightPairs>0?(double?)(EyeSum/HeightPairs):null;
+            internal double? MeanHeightDelta => MeanEyeY-MeanHeadY;
+            internal double? RecordedHz;
             internal long Raw, Known, Redundant, Repeated, Conflicts, Missing, Invalid, Regressions, TimeReversals, Ties;
             internal int Largest = -1;
             internal bool Selected;
@@ -102,8 +109,11 @@ namespace AvatarStroop.Runtime
                 Groups.Add(group);
             }
             group.Raw++;
-            if (Get(f, "geometry_version") != "")
-                group.Geometries.Add(Get(f, "geometry_version"));
+            // Before the studio update geometry_version named the tracking
+            // frame. Newer scenes identify their visible art separately.
+            string tracking=Get(f, "tracking_frame");
+            if(!f.ContainsKey("tracking_frame")) tracking=Get(f,"geometry_version");
+            if(tracking!="") group.TrackingFrames.Add(tracking);
             string raw = Get(f, "render_frame");
             int id;
             Entry first;
@@ -165,6 +175,16 @@ namespace AvatarStroop.Runtime
                     group.Ties++;
             }
             entry.Frame = PilotGazeAnalysis.ReadFrame(time, f);
+            // Headset-centre and rendered avatar coordinates remain descriptive
+            // even if measured gaze is invalid. No angles are reconstructed.
+            if(group.Phase=="Formal"&&group.Aoi.Condition!="NoAvatar"&&
+                Boolean(Get(f,"avatar_visible"))==true&&
+                PilotGazeAnalysis.Vector(Get(f,"world_origin"),out var head)&&
+                PilotGazeAnalysis.Vector(Get(f,"avatar_eye_origin"),out var eye))
+            {
+                entry.HeadY=head.Y;
+                entry.AvatarEyeY=eye.Y;
+            }
             entry.Reason = Get(f, "aoi_reason");
             group.Ordered.Add(entry);
         }
@@ -205,6 +225,12 @@ namespace AvatarStroop.Runtime
                         frame = new PilotGazeAnalysis.Frame { Time = frame.Time };
                         reason = e.Conflict ? "conflicting_payload" : !group.HasContext ? "missing_context" : e.IdIssue;
                     }
+                    else if(e.HeadY.HasValue&&e.AvatarEyeY.HasValue)
+                    {
+                        group.HeightPairs++;
+                        group.HeadSum+=e.HeadY.Value;
+                        group.EyeSum+=e.AvatarEyeY.Value;
+                    }
                     q.Observations++;
                     long n;
                     q.Reasons.TryGetValue(reason, out n);
@@ -225,6 +251,12 @@ namespace AvatarStroop.Runtime
                     }
                     if (block != null)
                         block.Frames.Add(frame);
+                }
+                if (!group.Legacy && group.Missing + group.Invalid + group.Regressions + group.TimeReversals == 0 &&
+                    group.Ordered.Count > 1)
+                {
+                    double span = group.Ordered[group.Ordered.Count - 1].Frame.Time - group.Ordered[0].Frame.Time;
+                    if (span > 0) group.RecordedHz = (group.Ordered.Count - 1) / span;
                 }
                 group.Index.Clear();
                 group.Ordered.Clear();
@@ -272,7 +304,8 @@ namespace AvatarStroop.Runtime
                 "phase", "analysis_view", "render_camera_id", "method", "stream_status", "selected", "raw_rows", "unique_frames",
                 "duplicate_rows", "repeated_frames", "conflict_frames", "missing_frame_rows", "invalid_frame_rows",
                 "frame_regressions", "time_regressions", "equal_timestamps", "eligible", "task_hits", "eye_hits", "remaining_face_hits",
-                "other_hits", "unavailable", "outside_formal_rows", "purpose");
+                "other_hits", "unavailable", "outside_formal_rows", "purpose",
+                "recorded_frame_hz", "paired_height_rows", "participant_mean_y_m", "avatar_eye_mean_y_m", "avatar_minus_head_mean_m");
             var issues = new StudyAnalysisFiles.Table("participant_id", "session_id", "task", "condition", "block_index", "block_attempt",
                 "phase", "analysis_view", "render_camera_id", "render_frame", "first_sequence", "sequence", "reason");
             foreach (var a in analyses)
@@ -296,7 +329,7 @@ namespace AvatarStroop.Runtime
                             formal ? (long?) q.TaskHits : null,
                         face ? (long?) q.EyeHits : null, face ? (long?) q.FaceHits : null, formal ? (long?) q.Other : null,
                             formal ? (long?) q.Unavailable : null,
-                        formal ? 0 : g.Raw, q.Purpose);
+                        formal ? 0 : g.Raw, q.Purpose, g.RecordedHz, g.HeightPairs, g.MeanHeadY, g.MeanEyeY, g.MeanHeightDelta);
                 }
                 foreach (var issue in a.Frames.Issues)
                 {

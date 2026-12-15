@@ -151,12 +151,12 @@ namespace AvatarStroop.Runtime
             }
             var b0 = possible[0];
             var net = b0.Gaze.Live;
-            if (b0.Gaze.Render == null || b0.Gaze.Render.Geometries.Count == 0 || net.SourceClocks.Count == 0)
+            if (b0.Gaze.Render == null || b0.Gaze.Render.TrackingFrames.Count == 0 || net.SourceClocks.Count == 0)
             {
                 c.Association = "insufficient_source_metadata";
                 return c;
             }
-            if (!b0.Gaze.Render.Geometries.SetEquals(new[] { m.CoordinateFrameId }) || !net.SourceClocks.SetEquals(new[] { m.ObserverClockId }))
+            if (!b0.Gaze.Render.TrackingFrames.SetEquals(new[] { m.CoordinateFrameId }) || !net.SourceClocks.SetEquals(new[] { m.ObserverClockId }))
             {
                 c.Association = "geometry_or_clock_mismatch";
                 return c;

@@ -626,7 +626,7 @@ namespace AvatarStroop.Unity
                 Vector3 target=new Vector3(board.x,board.y,WorldSpaceExperimentView.CenteredParticipantReference.z);
                 if(alignment.TryApply(eligible,mode,Time.frameCount,Time.realtimeSinceStartupAsDouble,
                     trackingOrigin,cameraOffset,rawPosition,rawRotation,target))
-                {alignedMode=mode;alignedFrame=Time.frameCount;PlacePilotOperator();}
+                {alignedMode=mode;alignedFrame=Time.frameCount;PlacePilotHeadset();}
             }
             headReady=pose&&alignment.Applied&&!referenceChanged&&mode==alignedMode&&Time.frameCount>alignedFrame&&(!capable||present);
             headReadyFrame=headReady?Time.frameCount:-1;

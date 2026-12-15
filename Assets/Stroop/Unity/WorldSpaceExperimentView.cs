@@ -452,7 +452,7 @@ namespace AvatarStroop.Unity
             viveTaskPreview=false;
             // A static placeholder is visible for spatial layout only. This is
             // not a condition, source, live operator, or task presentation.
-            if(avatarRoot!=null)avatarRoot.gameObject.SetActive(true);
+            if(avatarRoot!=null)avatarRoot.gameObject.SetActive(!pilotViewActive);
             SetHeadsetPreviewCore(diagnostic,"VIVE input unavailable. No study or practice is running.");
         }
 
@@ -1357,6 +1357,8 @@ namespace AvatarStroop.Unity
         }
         void RefreshAvatarVisibility()
         {
+            // The pilot commits visibility only with a fully posed source.
+            if(pilotViewActive)return;
             bool visible = currentView != null && (role == Actor.Operator
                 ? currentView.ParticipantAvatarVisible && (!wozParticipantAvatarView || wozParticipantPoseVisible)
                 : currentView.OperatorAvatarVisible && currentOutput != null && currentOutput.AvatarVisible);
@@ -1554,8 +1556,13 @@ namespace AvatarStroop.Unity
             string searchLayout=capturedVisualSearchLayout;
             if(pilotViewActive)RecordPilotCompletedRender(present,trial,frame);
             bool rawStable = false;
-            try{rawStable=visualSearch?VisualSearchCaptureStable():capturedStimulusContent&&String.Equals(rawText,stimulusText.text,StringComparison.Ordinal)&&rawColor.Equals(stimulusText.color);}
-            catch(Exception){rawStable=false;}
+            // The optional legacy raw callback is the sole consumer of the
+            // per-material snapshot. Keep the pilot camera witnesses above.
+            if(present&&ViveRawStimulusRendered!=null)
+            {
+                try{rawStable=visualSearch?VisualSearchCaptureStable():capturedStimulusContent&&String.Equals(rawText,stimulusText.text,StringComparison.Ordinal)&&rawColor.Equals(stimulusText.color);}
+                catch(Exception){rawStable=false;}
+            }
             ResetCapture();
             var callback = StimulusRendered;
             var viveCallback = ViveRawStimulusRendered;

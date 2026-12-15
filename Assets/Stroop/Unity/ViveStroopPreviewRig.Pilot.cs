@@ -20,13 +20,27 @@ namespace AvatarStroop.Unity
         internal string PilotViewFailure => lastViewFailure ?? status;
         internal void PilotQuit() { RequestQuit(); }
 
-        void PlacePilotOperator()
+        void PlacePilotHeadset()
         {
-            if(development==null||!development.PilotSelected||!development.PilotOperator)return;
+            if(development==null||!development.PilotSelected)return;
             previewCamera.transform.SetLocalPositionAndRotation(rawPosition,rawRotation);
-            Quaternion turn=view.PilotObserverFacing*Quaternion.Inverse(Quaternion.Euler(0,previewCamera.transform.eulerAngles.y,0));
-            trackingOrigin.rotation=turn*trackingOrigin.rotation;
-            trackingOrigin.position+=view.PilotObserverEyePosition-previewCamera.transform.position;
+            if(development.PilotOperator)
+            {
+                Quaternion turn=view.PilotObserverFacing*Quaternion.Inverse(Quaternion.Euler(0,previewCamera.transform.eulerAngles.y,0));
+                trackingOrigin.rotation=turn*trackingOrigin.rotation;
+            }
+            AlignPilotPosition(development.PilotOperator);
+        }
+
+        internal void AlignPilotPosition(bool observer)
+        {
+            Vector3 anchor=observer?view.PilotObserverEyePosition:WorldSpaceExperimentView.PilotParticipantEyePosition;
+            Vector3 centre=previewCamera.transform.position;
+            if(!ViveStartPoseStability.AcceptsVerticalShift(centre.y,anchor.y))
+                throw new InvalidOperationException("Check the headset tracking origin before starting.");
+            // Move the application rig, including the controller ray, never the
+            // tracked camera or its rotation. Preserve all subsequent 6DoF motion.
+            trackingOrigin.position+=anchor-centre;
         }
         void UpdatePilotRig()
         {

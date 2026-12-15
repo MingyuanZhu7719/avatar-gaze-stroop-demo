@@ -47,7 +47,7 @@ namespace AvatarStroop.Runtime
                 blocks.Add(key, b = new Block());
             return b;
         }
-        static bool Vector(string s, out Vec3 v)
+        internal static bool Vector(string s, out Vec3 v)
         {
             v = new Vec3();
             var parts = s.Split('/');

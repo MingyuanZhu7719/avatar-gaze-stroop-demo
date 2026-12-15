@@ -19,6 +19,9 @@ namespace AvatarStroop.Unity
             // Preserve the original headset, pose and eye transforms. Only the
             // pilot replaces the old visible primitives. Other modes keep the
             // original generated-scene contract and their own render witnesses.
+            // The generated preflight scene deliberately shows its mannequin.
+            // Never expose an unposed body, head or contact shadow on that root.
+            avatarRoot.gameObject.SetActive(false);
             foreach (var part in avatarRoot.GetComponentsInChildren<Renderer>(true)) part.enabled=false;
             studioBody=Child("MetaPerson",avatarRoot,Vector3.zero);
             string[] textures={"Skin","Trousers","Shoes","Shirt","Face","Hair","Eyes","Eyes","Teeth","Teeth"};

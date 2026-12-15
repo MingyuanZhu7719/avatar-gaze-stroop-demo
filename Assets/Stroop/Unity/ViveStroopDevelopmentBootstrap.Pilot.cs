@@ -30,7 +30,7 @@ namespace AvatarStroop.Unity
         bool pilotPrepared, pilotEyeAgreed, pilotClosed;
         int pilotConsent, pilotRating = 3, pilotTutorialSelection, pilotEventCursor, pilotRecordBlock = -1, pilotInputFrame = -1;
         long pilotClipSequence;
-        double pilotNextSend, pilotTrackingLost = -1, pilotEyeBoundary, pilotTaskChoiceTime;
+        double pilotNextSend, pilotEyeBoundary, pilotTaskChoiceTime;
         PilotPhase pilotPreviousPhase;
         ViveProEyePoll pilotPoll;
         bool pilotEyeValid;

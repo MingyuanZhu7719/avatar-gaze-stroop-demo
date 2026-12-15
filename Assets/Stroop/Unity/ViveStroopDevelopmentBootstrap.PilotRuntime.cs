@@ -94,6 +94,7 @@ namespace AvatarStroop.Unity
             pilotInputFrame = Time.frameCount;
             try
             {
+                AlignPilotBlock(ready);
                 var phase = pilotSession == null ? Phase.Preparation : PilotLegacyPhase(pilotSession.Phase);
                 pilotController = device == null ? null : device.Read(phase, ready);
                 pilotInputSampleTime = sharedClock.Now;
@@ -110,6 +111,23 @@ namespace AvatarStroop.Unity
                 else PollPilotParticipant(ready);
             }
             catch (Exception e) { FailPilot("Pilot frame: " + e.Message); }
+        }
+
+        string pilotAlignedBlock;
+
+        // The initial fit may have been performed while sitting at the PC.
+        // Re-establish both stations when the wearer is ready for a new block,
+        // before acknowledging it. Never chase the user's head during a trial.
+        void AlignPilotBlock(bool ready)
+        {
+            if(!ready){pilotAlignedBlock=null;return;}
+            var remote=PilotOperator?PilotCurrentRemote:null;
+            string key=PilotOperator
+                ? (remote?.Phase==nameof(PilotPhase.BlockReady)?remote.StateKey:null)
+                : (pilotSession?.Phase==PilotPhase.BlockReady?PilotBlockAdmission.StateKey(pilotSession):null);
+            if(key==null||key==pilotAlignedBlock)return;
+            rig.AlignPilotPosition(PilotOperator);
+            pilotAlignedBlock=key;
         }
 
         void PollPilotParticipant(bool ready)
@@ -135,17 +153,51 @@ namespace AvatarStroop.Unity
             if (pilotSession.Phase == PilotPhase.Ended) FinishPilot();
         }
 
+        readonly PilotParticipantTracking pilotTracking = new PilotParticipantTracking();
+
         void ObservePilotTracking(bool ready)
         {
-            if (ready && pilotController != null && pilotController.DeviceReady)
+            bool deviceReady = pilotController != null && pilotController.DeviceReady;
+            if ((!ready || !deviceReady) && pilotSession.Task == PilotTask.VisualSearch)
+                view.SetVisualSearchPointer(Vector3.zero, Vector3.forward, false);
+            if (pilotSession.Phase != PilotPhase.Formal)
             {
-                pilotTrackingLost = -1;
+                pilotTracking.Reset();
                 return;
             }
-            if (pilotTrackingLost < 0) pilotTrackingLost = sharedClock.Now;
-            // Pre-start loss returns to readiness without consuming an attempt.
-            if (pilotSession.Phase == PilotPhase.Formal && sharedClock.Now - pilotTrackingLost >= .3)
-                pilotSession.InterruptBlock("headset_or_focus_unavailable");
+            bool head = rig.HeadReady;
+            bool focus = rig.XrFocused && pilotController?.XrFocusUnavailable != true && (ready || !head);
+            bool cue = pilotSession.TargetPreviewActive;
+            double now = sharedClock.Now;
+            string reason = pilotTracking.Observe(now, head, focus, deviceReady, cue);
+            if (reason != null && pilotSession.BlockRemaining <= 0)
+            {
+                // A scheduled end takes precedence over an equipment fault
+                // first confirmed on the same poll.
+                pilotSession.Tick();
+                return;
+            }
+            if (pilotTracking.Changed || reason != null)
+            {
+                var fields = PilotContext();
+                fields["status"] = pilotTracking.Status;
+                fields["reason"] = reason ?? "";
+                fields["head_valid"] = head ? "true" : "false";
+                fields["xr_focused"] = focus ? "true" : "false";
+                fields["controller_device_ready"] = deviceReady ? "true" : "false";
+                fields["input_ready"] = PilotControllerReady ? "true" : "false";
+                fields["controller_state"] = !head || !focus ? "presentation_unavailable" :
+                    pilotController == null ? "no_input_frame" :
+                    pilotController.SameDevicePoseLoss ? "pose_unavailable" :
+                    pilotController.ActionActivationPending ? "actions_pending" :
+                    !deviceReady ? "device_or_bindings_unavailable" :
+                    pilotController.NeutralPending ? "release_required" : "ready";
+                fields["target_preview"] = cue ? "true" : "false";
+                fields["loss_seconds"] = N(pilotTracking.LossSeconds);
+                fields["render_frame"] = Time.frameCount.ToString(System.Globalization.CultureInfo.InvariantCulture);
+                pilotRecorder.RecordObservation(now, "participant_tracking", fields);
+            }
+            if (reason != null) pilotSession.InterruptBlock(reason);
         }
     }
 }

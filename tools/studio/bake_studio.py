@@ -186,7 +186,7 @@ def panorama(textures):
     scene = setup(1)
     env = scene.world.node_tree
     node=env.nodes.new('ShaderNodeTexEnvironment')
-    node.image = bpy.data.images.load(str(textures/'alps_field.hdr'))
+    node.image = bpy.data.images.load(str(textures/'lago_disola.hdr'))
     env.links.new(node.outputs[0],env.nodes['Background'].inputs[0])
     env.nodes['Background'].inputs[1].default_value = 1.15
     scene.view_settings.view_transform='AgX'
@@ -196,14 +196,18 @@ def panorama(textures):
     cam.panorama_type='EQUIRECTANGULAR'
     scene.camera=bpy.data.objects.new('Daylight',cam)
     scene.collection.objects.link(scene.camera)
-    scene.camera.rotation_euler=(math.pi/2,0,0)
+    # Render just the window-facing 180 x 90 degrees of the 8K HDRI. This
+    # preserves the texel density of the peaks in a single 4K runtime asset.
+    cam.longitude_min,cam.longitude_max=-math.pi/2,math.pi/2
+    cam.latitude_min,cam.latitude_max=-math.pi/4,math.pi/4
+    scene.camera.rotation_euler=(math.pi/2,0,-math.tau*.45)
     scene.render.resolution_x=4096
     scene.render.resolution_y=2048
     scene.render.resolution_percentage=100
     scene.cycles.use_denoising=False
     scene.render.image_settings.file_format='JPEG'
     scene.render.image_settings.quality=92
-    scene.render.filepath=str(OUT/'Valley.jpg')
+    scene.render.filepath=str(OUT/'SnowPeaks.jpg')
     bpy.ops.render.render(write_still=True)
 
 

@@ -240,6 +240,9 @@ namespace AvatarStroop.Unity
         void PrepareVisualSearchCueCapture(Camera camera)
         {
             visualSearchCueCaptureFrame=-1;visualSearchCueObserved.Clear();
+            // PilotSession owns the preview deadline and the cue/array swap.
+            // Replaying the legacy timer here would advance it once per eye.
+            if(pilotViewActive)return;
             RefreshVisualSearchArrayVisibility();
             if(!VisualSearchCuePending||camera!=presentationCamera||camera==null||!camera.isActiveAndEnabled||
                 camera.targetTexture!=null||camera.cullingMask==0||!PresentationIsAvailable()||hasPresentationFault||!isActiveAndEnabled||
@@ -248,6 +251,7 @@ namespace AvatarStroop.Unity
         }
         void FinishVisualSearchCueCapture(Camera camera)
         {
+            if(pilotViewActive)return;
             if(!VisualSearchCuePending||camera!=presentationCamera||visualSearchCueCaptureFrame!=Time.frameCount||
                 visualSearchCueCaptureRevision!=presentationRevision||visualSearchCueCapturedTrial!=currentView.TrialId||
                 visualSearchCueObserved.Count!=visualSearchCueRequiredCount||camera.targetTexture!=null||!PresentationIsAvailable()||
@@ -340,7 +344,8 @@ namespace AvatarStroop.Unity
             visualSearchPointerRoot.gameObject.SetActive(visible);
             if(!visible){SetSearchHover(-1);return;}
             int index;string id;Vector3 hit;
-            bool found=TryHitVisualSearch(worldOrigin,worldDirection,out index,out id,out hit);
+            // The pointer gate above already verified the visible meshes.
+            bool found=TryHitVisualSearchGeometry(worldOrigin,worldDirection,out index,out id,out hit);
             // The endpoint follows the board plane even over blank space. No
             // correct-target attraction, snapping or answer-dependent styling.
             var direction=worldDirection.normalized;

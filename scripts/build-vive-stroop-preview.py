@@ -22,7 +22,7 @@ rehearsal = load("vive_rehearsal_build", "build-vive-eye-preview.py")
 photon = load("vive_woz_photon_sdk", "photon-sdk.py")
 PILOT_PROTOCOL = "contingency-pilot-v1"
 PILOT_MARKER = "contingency-pilot.enabled"
-PILOT_PRODUCT_VERSION = "3.6.0"
+PILOT_PRODUCT_VERSION = "3.6.1"
 
 
 def recording_options(controlled, legacy, woz, participant, pilot=False):
@@ -96,7 +96,7 @@ def recording_manifest(controlled=False, legacy=False, woz=False, participant=Fa
                       available_conditions=["Live", "Yoked", "SustainedGaze", "NoAvatar"],
                       recording_scope="explicit participant choices; local pilot CSV plus optional source trajectories; no legacy A/B/C/D relabeling",
                       woz_observer_task_visibility="formal_live_only",
-                      avatar_model="MetaPerson-5", pilot_scene="seminar-room-1-metaperson-5",
+                      avatar_model="MetaPerson-5", pilot_scene="seminar-room-2-snow-metaperson-5",
                       eye_recording_policy="formal_windows_only_no_tutorial_or_exam",
                       protocol_frozen=False, hardware_validated=False, network_default=False,
                       coverage_scope="pilot implementation; physical two-PC/headset acceptance and fine eye accuracy remain unverified")
@@ -145,6 +145,9 @@ def start_here_text(controlled=False, legacy=False, guide="", woz=False, partici
                 "   Start Live with both gaze signals ready. During Live, eye loss uses head direction and answers continue.\n"
                 "   A gap of 1 s or longer marks the block as degraded. Keep its CSV separate from primary comparisons and do not use its clip.\n"
                 "   The Operator headset shows Participant and Operator readiness and mirrors the countdown.\n"
+                "   Settle into a comfortable posture before each block. Both views align at eye level before the countdown.\n"
+                "   Formal blocks use the scheduled duration (default 2 minutes). Trial count varies with response speed.\n"
+                "   The Operator sees the time left. The participant can keep answering until the block ends.\n"
                 "   Network gaps do not stop Live. After 500 ms the last head pose is held without measured gaze.\n"
                 "   A delayed countdown waits for a current reply. Actual room loss and tracking faults remain separate.\n"
                 "8. Use Details to check status. Withdraw stops the session and preserves existing partial data.\n"

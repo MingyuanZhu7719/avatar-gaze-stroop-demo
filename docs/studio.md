@@ -1,6 +1,14 @@
 # Vive-Study seminar room
 
-Both PCs run the same **3.6.0** contingency pilot. Choose Operator on the researcher's PC, create a fresh room and join it as Participant on the other PC. Earlier room versions use a different packet format. The [pilot guide](contingency-pilot.md) covers allocation and setup.
+Both PCs run the same **3.6.1** contingency pilot. Choose Operator on the researcher's PC, create a fresh room and join it as Participant on the other PC. Earlier room versions use a different packet format. The [pilot guide](contingency-pilot.md) covers allocation and setup.
+
+## Headset placement
+
+The window looks out on the snow-covered mountains at Lago d'Isola. The panorama uses the same 4096 × 2048 runtime texture budget as the previous view. Rebuilding it uses the 8K HDRI and a 180° by 90° section of the landscape.
+
+Pose the two headsets naturally before turning towards the board. The participant starts at (−0.50, 1.55, 0) m. The observer starts at (0.75, 1.55, 1.90) m, on the right of the board. Each side re-anchors the application rig at block preparation, before acknowledging readiness. The rig keeps the camera's natural rotation and the corresponding controller ray. Subsequent leaning and standing still change the measured pose. These virtual heights do not measure physical stature.
+
+The participant sees no mannequin on recording choices or in training. With a visible formal source the application places the head and torso first, then reveals them together with their floor contact. Check both headsets for avatar alignment and turn the observer towards the board. The status strip mirrors time left on the participant device. A stale link clears the timer. An interruption leads to a labelled rest screen.
 
 ## What the observer sees
 
@@ -20,7 +28,7 @@ The participant remains the timing authority. A response opportunity still requi
 
 ## Interpretation and acceptance
 
-The session configuration records `presentation_version=seminar-room-1-metaperson-5` and `operator_prompt_policy=formal_live_only`. The participant's consent screen describes the Live sharing. These software choices do not replace research consent. The room reference frame is unchanged. Eye and face proxies follow the new anatomy and carry a new geometry identifier. Treat gaze accuracy as unvalidated. The figure uses one standard identity, the same head and eye pivots in every visible condition, and no face upload. Shoulders are estimated from large head turns. Gaze follows the measured combined ray or the existing condition-specific fallback.
+The session configuration records `presentation_version=seminar-room-2-snow-metaperson-5` and `operator_prompt_policy=formal_live_only`. The participant's consent screen describes the Live sharing. These software choices do not replace research consent. The room reference frame is unchanged. Eye and face proxies follow the new anatomy and carry a new geometry identifier. Treat gaze accuracy as unvalidated. The figure uses one standard identity, the same head and eye pivots in every visible condition, and no face upload. Shoulders are estimated from large head turns. Gaze follows the measured combined ray or the existing condition-specific fallback.
 
 Prefer new, independent Live clips recorded with the same observer, apparatus and display policy. Earlier source sessions may have used a different avatar or a researcher who could not see the task. Check the source session CSV even when a clip passes file and duration checks. See the [analysis guide](pilot-analysis.md).
 
@@ -36,7 +44,7 @@ Before using this build for data collection, run two Vive headsets on separate P
 The room geometry, furniture, placement, lighting and shaders are original. Meshes, baked lighting and textures are bundled in the Unity resources. Normal builds need neither Blender nor network access for assets. The installed study still uses Photon for pairing and transport. [Studio-Notices.txt](../Assets/StreamingAssets/Studio-Notices.txt) contains the redistribution notice and texture credits.
 
 - [MetaPerson Unity Rendering Sample](https://github.com/avatarsdk/metaperson-unity-rendering-sample/tree/7c0e72b8ec285adc2ea579c40df030ef191f8fbc), BSD 3-Clause. Use the Built-In project's `metaperson_rendering_builtin/Assets/AvatarSDK/MetaPerson/RenderingSample` with the full model 5 and idle FBX files. The export uses a single relaxed stance for limbs. Head, eyes and neck remain pose-driven. A plain knit material replaces the branded shirt texture.
-- Poly Haven CC0 inputs, downloaded separately for regeneration. Save the [Alps Field](https://polyhaven.com/a/alps_field) 4K HDR as `alps_field.hdr`, the [Oak Veneer 01](https://polyhaven.com/a/oak_veneer_01) 1K diffuse JPG as `oak_veneer_01.jpg` and the [Wood Floor](https://polyhaven.com/a/wood_floor) 2K diffuse JPG as `wood_floor.jpg` in a single texture directory.
+- Poly Haven CC0 inputs, downloaded separately for regeneration. Save the [Lago d'Isola](https://polyhaven.com/a/lago_disola) 8K HDR as `lago_disola.hdr`, the [Oak Veneer 01](https://polyhaven.com/a/oak_veneer_01) 1K diffuse JPG as `oak_veneer_01.jpg` and the [Wood Floor](https://polyhaven.com/a/wood_floor) 2K diffuse JPG as `wood_floor.jpg` in a single texture directory.
 
 From the repository root, use a separate Python 3.12 environment with `bpy==4.5.18`, `numpy==1.26.4`, `scipy==1.17.1` and `rectpack==0.2.2`. The scripts replace the generated files under `Assets/Stroop/Unity/Resources/Studio`. Retain the licence file. Bake noise and GPU settings can affect regenerated pixels.
 

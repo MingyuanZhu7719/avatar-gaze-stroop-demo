@@ -52,6 +52,8 @@ namespace AvatarStroop.Core
         public bool TargetPreviewActive {get{return CurrentTrial!=null&&CurrentTrial.IsVisualSearch&&!CurrentTrial.Onset.HasValue&&Now()<CurrentTrial.PreviewEnds;}}
         public bool EyeRecordingRequested {get{return formalRecordingWindow&&Phase!=PilotPhase.Ended;}}
         public bool IsRetest {get{return retesting;}}
+        public bool InterruptedRest {get;private set;}
+        public ushort BlockSecondsRemaining {get{return (ushort)Math.Ceiling(BlockRemaining);}}
         public double LiveRecoveryRemaining
         {
             get
@@ -393,7 +395,13 @@ namespace AvatarStroop.Core
             else f.AddRange(new[]{"word",trial.Stimulus.Word.ToString(),"ink",trial.Stimulus.Ink.ToString(),"congruent",B(trial.Stimulus.Congruent),"stimulus_key",trial.Stimulus.Key});
             f.AddRange(extra);Emit(kind,f.ToArray());
         }
-        void Move(PilotPhase phase){var previous=Phase;Phase=phase;Emit("phase_changed","previous_phase",previous.ToString());}
+        void Move(PilotPhase phase)
+        {
+            var previous=Phase;
+            InterruptedRest=phase==PilotPhase.Rest&&(previous==PilotPhase.Formal||previous==PilotPhase.Countdown);
+            Phase=phase;
+            Emit("phase_changed","previous_phase",previous.ToString());
+        }
         void Emit(string kind,params string[] pairs)
         {
             var f=new Dictionary<string,string>{
