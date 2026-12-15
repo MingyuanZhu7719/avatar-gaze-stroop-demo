@@ -98,6 +98,10 @@ namespace AvatarStroop.Unity
             pilotObserver = study?.ObserverId;
             pilotNotice = null;
             pilotPrepared = true;
+            pilotRenderGate = new PilotRenderGate();
+            pilotRenderCamera = null;
+            pilotCameraOrdinal = 0;
+            Camera.onPostRender -= PilotAfterRender;
             Camera.onPostRender += PilotAfterRender;
         }
 

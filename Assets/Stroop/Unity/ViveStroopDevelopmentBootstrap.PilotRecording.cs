@@ -88,6 +88,10 @@ namespace AvatarStroop.Unity
             bool recorded = pilotRecorder != null && pilotRecorder.Failure == null && TryWritePilotEvents();
             StopPilotEyeCapture();
             ClosePilotSource(false);
+            if (recorded && pilotRenderGate != null && pilotRenderGate.HasObservations && pilotRecorder.Failure == null)
+                recorded = pilotRecorder.RecordObservation(sharedClock.Now, "render_callback_summary", pilotRenderGate.Summary());
+            pilotRenderGate = null;
+            pilotRenderCamera = null;
             if (pilotRecorder != null)
                 pilotRecorder.RequestComplete(recorded && pilotRecorder.Failure == null ? pilotSession.EndReason : "RecordingFailed");
             if (pilotLink != null && pilotSession != null && pilotConsent >= 2)

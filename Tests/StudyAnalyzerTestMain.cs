@@ -10,6 +10,8 @@ namespace AvatarStroop.Tests
             StudyDataReaderTests.Register(suite);
             StudyAnalysisTests.Register(suite);
             StudyAnalysisFilesTests.Register(suite);
+            PilotRecordingAnalysisTests.Register(suite);
+            PilotGazeAnalysisTests.Register(suite);
             Console.WriteLine("STUDY ANALYSIS RESULT "+suite.Passed+" passed; "+suite.Failed+" failed");
             return suite.Failed==0?0:1;
         }

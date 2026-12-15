@@ -22,7 +22,7 @@ rehearsal = load("vive_rehearsal_build", "build-vive-eye-preview.py")
 photon = load("vive_woz_photon_sdk", "photon-sdk.py")
 PILOT_PROTOCOL = "contingency-pilot-v1"
 PILOT_MARKER = "contingency-pilot.enabled"
-PILOT_PRODUCT_VERSION = "3.4.1"
+PILOT_PRODUCT_VERSION = "3.5.0"
 
 
 def recording_options(controlled, legacy, woz, participant, pilot=False):
@@ -144,6 +144,10 @@ def start_here_text(controlled=False, legacy=False, guide="", woz=False, partici
                 "   Network updates older than 300 ms are flagged. A valid Live pose can be held for up to 500 ms after receipt.\n"
                 "8. Use Details to check status. Withdraw stops the session and preserves existing partial data.\n"
                 "   Wait for the CSV writer to show Closed, then select Open CSV on the Participant PC.\n\n"
+                "9. In the offline analyzer, select one closed pilot CSV per session. Optionally select the associated .yoked.csv files.\n"
+                "   Open report.html for the English report. Check frame_qc.csv and render_callbacks.csv before using gaze results.\n"
+                "   Keep source recordings and analysis output private.\n"
+                "   Source library sessions are descriptive only. A validated clip still needs a separate playback test.\n\n"
                 "Two-PC headset acceptance, fine eye accuracy and final study protocol approval remain pending.\n\n" + guide)
     scope = recording_manifest(controlled, legacy, woz, participant)["recording_scope"]
     if participant:

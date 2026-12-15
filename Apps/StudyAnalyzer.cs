@@ -23,8 +23,15 @@ namespace AvatarStroop.Apps
                     for(int i=0;i<args.Length;i++)
                     {
                         if(args[i]=="--input"&&i+1<args.Length)inputs.Add(args[++i]);
+                        else if(args[i]=="--clip"&&i+1<args.Length)
+                        {
+                            string clip=args[++i];
+                            if(!clip.EndsWith(".yoked.csv",StringComparison.OrdinalIgnoreCase))
+                                throw new ArgumentException("Use a .yoked.csv source clip.");
+                            inputs.Add(clip);
+                        }
                         else if(args[i]=="--output"&&i+1<args.Length)output=args[++i];
-                        else if(args[i]=="--help"){Console.WriteLine("AvatarStroopAnalyzer --input completed.vraw [--input another.csv] --output existing-or-new-parent-directory");return 0;}
+                        else if(args[i]=="--help"){Console.WriteLine("AvatarStroopAnalyzer --input recording.csv [--input another.csv] [--clip source.yoked.csv] --output directory\nAnalyze legacy VRAW/CSV separately. Clip checks are optional for pilot recordings.");return 0;}
                         else throw new ArgumentException("Unknown or incomplete argument: "+args[i]);
                     }
                     if(output==null)throw new ArgumentException("--output is required in command-line mode.");
@@ -63,7 +70,7 @@ namespace AvatarStroop.Apps
             layout.RowStyles.Add(new RowStyle(SizeType.Absolute,28));layout.RowStyles.Add(new RowStyle(SizeType.Absolute,40));
             layout.RowStyles.Add(new RowStyle(SizeType.Absolute,48));layout.RowStyles.Add(new RowStyle(SizeType.Absolute,24));layout.RowStyles.Add(new RowStyle(SizeType.Absolute,48));
             layout.Controls.Add(new Label{Text="实验数据分析",Font=new Font(Font.FontFamily,22,FontStyle.Bold),AutoSize=true},0,0);
-            layout.Controls.Add(new Label{Text="支持旧版 VRAW / CSV 和新版 Contingency pilot CSV：五种任务、正确率、反应时、逐题问卷与眼动质量。\n新版与旧版分开分析；每个 session 只选一个文件。眼动精度验收暂缓。",Dock=DockStyle.Fill},0,1);
+            layout.Controls.Add(new Label{Text="每个会话选择一份已关闭的主记录。新版 Pilot 可同时选入 .yoked.csv 轨迹，单独核对素材。\n旧版 VRAW / CSV 请分批分析。全部分析在本机完成，保留原始文件。",Dock=DockStyle.Fill},0,1);
             var files=new FlowLayoutPanel{Dock=DockStyle.Fill};files.Controls.Add(add);files.Controls.Add(clear);files.Controls.Add(new Label{Text="长路径可在下方粘贴添加。",AutoSize=true,Padding=new Padding(12,6,0,0)});layout.Controls.Add(files,0,2);
             var pathRow=new TableLayoutPanel{Dock=DockStyle.Fill,ColumnCount=3};pathRow.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));pathRow.ColumnStyles.Add(new ColumnStyle(SizeType.Percent,100));pathRow.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
             pathRow.Controls.Add(new Label{Text="完整路径",AutoSize=true,Padding=new Padding(0,5,8,0)},0,0);pathRow.Controls.Add(pathEntry,1,0);pathRow.Controls.Add(addPath,2,0);layout.Controls.Add(pathRow,0,3);layout.Controls.Add(inputs,0,4);

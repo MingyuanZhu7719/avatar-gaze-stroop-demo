@@ -47,10 +47,26 @@ namespace AvatarStroop.Runtime
 
         public static YokedTrajectory Read(Stream input)
         {
+            return Read(input,CancellationToken.None);
+        }
+
+        public static YokedTrajectory Read(Stream input,CancellationToken cancellation)
+        {
+            cancellation.ThrowIfCancellationRequested();
             if (input == null || !input.CanRead || !input.CanSeek || input.Position != 0 || input.Length > MaximumFileBytes)
                 throw new ArgumentException("A bounded seekable clip stream positioned at zero is required", "input");
             string hash;
-            using (var sha = SHA256.Create()) hash = BitConverter.ToString(sha.ComputeHash(input)).Replace("-", "").ToLowerInvariant();
+            using (var sha = SHA256.Create())
+            {
+                var buffer=new byte[65536]; int read;
+                while((read=input.Read(buffer,0,buffer.Length))>0)
+                {
+                    cancellation.ThrowIfCancellationRequested();
+                    sha.TransformBlock(buffer,0,read,buffer,0);
+                }
+                sha.TransformFinalBlock(new byte[0],0,0);
+                hash=BitConverter.ToString(sha.Hash).Replace("-", "").ToLowerInvariant();
+            }
             input.Position = 0;
             using (var reader = new StreamReader(input, new UTF8Encoding(false, true), true, 65536, true))
             {
@@ -64,6 +80,7 @@ namespace AvatarStroop.Runtime
                 var samples = new List<YokedTrajectorySample>();
                 while (true)
                 {
+                    cancellation.ThrowIfCancellationRequested();
                     string line = ReadLine(reader);
                     if (line == null) throw new InvalidDataException("Clip has no completed writer marker");
                     string[] row = line.Split(',');

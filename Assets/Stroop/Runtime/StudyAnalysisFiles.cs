@@ -34,12 +34,16 @@ namespace AvatarStroop.Runtime
             if(paths==null)throw new ArgumentNullException("paths");
             var inputs=paths.Select(System.IO.Path.GetFullPath).Distinct(StringComparer.OrdinalIgnoreCase).ToArray();
             if(inputs.Length==0||inputs.Length>1000)throw new ArgumentException("Select between 1 and 1000 participant VRAW or CSV files.");
+            // Only explicitly selected companion trajectories may be opened.
+            var clips=inputs.Where(x=>x.EndsWith(".yoked.csv",StringComparison.OrdinalIgnoreCase)).ToArray();
+            inputs=inputs.Except(clips,StringComparer.OrdinalIgnoreCase).ToArray();
             int pilotInputs=inputs.Count(PilotStudyAnalysisFiles.IsPilotFile);
             if(pilotInputs>0)
             {
                 if(pilotInputs!=inputs.Length)throw new ArgumentException("Analyze the new contingency-pilot recordings separately from legacy A/B/C/D recordings; their conditions and protocols differ.");
-                return PilotStudyAnalysisFiles.Run(inputs,outputParent,progress,token);
+                return PilotStudyAnalysisFiles.Run(inputs,outputParent,progress,token,clips);
             }
+            if(clips.Length>0)throw new ArgumentException("Select a completed pilot CSV with optional .yoked.csv trajectories.");
             var sessions=new HashSet<string>(StringComparer.Ordinal);var sources=new List<StudyAnalysisSource>();
             foreach(string path in inputs)
             {
@@ -150,62 +154,10 @@ namespace AvatarStroop.Runtime
                 "woz_pose_holds.csv reports forward operator-pose holds beyond150ms, permitted only up to300ms by the Photon receipt-age policy. Original receipt times are not refreshed. First/last/following observations are software bounds, not exact continuous visibility durations; OPEN_NO_FOLLOWING_OBSERVATION has no observed endpoint. A CLEARED event may be later than300ms and reports removal, never permitted display beyond the cap. No held or interpolated participant eye samples are created. Empty tables mean no recorded hold evidence, not guaranteed absence. Automatic and LAN recordings must not be interpreted as Photon holds.\r\n"+
                 "CSV cells containing formula-like text receive a leading apostrophe for spreadsheet safety. Original files remain authoritative. sources.csv records SHA-256 and provenance.\r\n";
             File.WriteAllText(FileSystemPath(System.IO.Path.Combine(directory,"methods.txt")),methods,new UTF8Encoding(true));
-            File.WriteAllText(FileSystemPath(System.IO.Path.Combine(directory,"report.html")),Html(sources,methods),new UTF8Encoding(false));
+            LegacyStudyReport.Write(sources, methods, directory, token);
         }
 
-        static string Html(IList<StudyAnalysisSource> sources,string methods)
-        {
-            var h=new StringBuilder("<!doctype html><html lang='zh-CN'><meta charset='utf-8'><meta name='viewport' content='width=device-width,initial-scale=1'><title>Stroop 数据分析报告</title><style>body{font:16px/1.6 system-ui,sans-serif;color:#152b3d;background:#f4f7fa;margin:0}main{max-width:1200px;margin:auto;padding:40px 28px}h1{font-size:32px}h2{margin-top:36px}table{border-collapse:collapse;width:100%;font-size:14px;background:white}td,th{padding:10px 12px;text-align:left;border-bottom:1px solid #dde5eb}th{background:#e8f0f6}.card{background:white;padding:20px 24px;border-radius:12px;margin:20px 0}.note{border-left:4px solid #d99c2b;padding:14px 20px;background:#fff5df}a{color:#08659c}.muted{color:#596b78}pre{white-space:pre-wrap;overflow-wrap:anywhere}small{overflow-wrap:anywhere}.scroll{overflow:auto}</style><main><h1>Stroop 实验数据分析</h1><p class='muted'>本地描述性分析 · v");
-            h.Append(StudyAnalysis.Version).Append(" · ").Append(DateTime.UtcNow.ToString("yyyy-MM-dd HH:mm 'UTC'",Inv)).Append("</p><div class='note'>眼动精度验收已暂缓。以下眼动结果用于检查采样与记录质量；眼睛／脸部 AOI 尚不能作为精度已验收的研究指标。</div><div class='card'><b>下载分析表：</b> ");
-            foreach(string name in new[]{"trials","blocks","contrasts","training_attempts","visual_search_items","visual_search_events","ratings","eye_quality","eye_availability","woz_pose_holds","aoi_observations","sources","event_counts"})h.Append("<a href='").Append(name).Append(".csv'>").Append(name).Append(".csv</a>　");
-            h.Append("<p>保留原始文件；每次分析创建新文件夹。可将 CSV 导入 R、Python、SPSS 或 Excel。单位为秒，block 序号从 0 开始。</p></div>");
-            foreach(var s in sources)
-            {
-                var a=s.Analysis;h.Append("<section class='card'><h2>").Append(E(System.IO.Path.GetFileName(s.Path))).Append("</h2><small>Session: ").Append(E(a.SessionId)).Append("<br>Source SHA-256: ").Append(E(s.Sha256)).Append("</small>");
-                h.Append("<p>").Append(a.Trials.Count(x=>x.Scope=="Formal")).Append(" 个正式试次；").Append(a.Trials.Count(x=>x.Tutorial)).Append(" 个教学试次；").Append(a.Trials.Count(x=>x.Practice)).Append(" 个考试／旧版练习试次；").Append(a.Trials.Count(x=>x.Scope=="Unknown")).Append(" 个阶段不明试次；").Append(a.Ratings.Count).Append(" 条问卷回答；").Append(a.EndedBlocks).Append(" / ").Append(a.PlannedBlocks.HasValue?a.PlannedBlocks.Value.ToString(Inv):"未知").Append(" 个 block 有完成记录。</p>");
-                h.Append("<p>来源：").Append(E(a.RunKind)).Append(" / ").Append(E(a.Source)).Append("。完整性：").Append(s.Read.ChainVerified?"VRAW 校验链已验证":"CSV 已解析；原始校验链未由分析器验证").Append("。文件完整不等于实验覆盖完整。</p>");
-                if(a.ParticipantId!=null)
-                    h.Append("<p>Participant ").Append(E(a.ParticipantId)).Append(" · ").Append(E(a.ParticipantTask)).Append(" · Block order ").Append(E(a.ConditionOrder))
-                        .Append(" · Lists ").Append(E(a.ListByBlock)).Append(" · Initial B target ").Append(E(a.BInitialTarget))
-                        .Append(" · Control mode ").Append(E(a.ControlMode)).Append("</p>");
-                if(a.TrainingEyeExpectation=="NOT_REQUESTED_TRAINING")
-                    h.Append("<p>眼动记录范围：从第一个正式 block 的倒计时开始，持续覆盖正式实验、问卷和休息。Tutorial 与 practice exam 未请求眼动记录，其空缺是设计安排，不是丢失样本或 0% 有效率。行为答案照常记录；正式阶段仍需单独检查实际眼动覆盖。</p>");
-                foreach(string warning in a.Warnings)h.Append("<p class='note'>").Append(E(warning)).Append("</p>");
-                if(a.WozPoseHolds.Count>0)
-                    h.Append("<p>WoZ operator pose hold observations: ").Append(a.WozPoseHolds.Count)
-                        .Append("; without an observed following endpoint: ").Append(a.WozPoseHolds.Count(x=>!x.FollowingObservedTime.HasValue))
-                        .Append(". See woz_pose_holds.csv. These are software observation bounds, not exact continuous display durations or participant eye samples.</p>");
-                if(a.TrainingAttempts.Count>0)
-                {
-                    h.Append("<h3>教学与练习考试</h3><p>教学、考试和旧版练习均不进入正式实验统计。以下为程序记录的结果；标记列说明缺失或不一致。</p><div class='scroll'><table><tr><th>阶段 / 协议</th><th>考试次数</th><th>记录得分</th><th>通过线</th><th>记录结果</th><th>标记</th></tr>");
-                    foreach(var p in a.TrainingAttempts.OrderBy(x=>x.Attempt))
-                        h.Append("<tr><td>").Append(E(p.Scope)).Append(" / ").Append(E(p.TrainingProtocol??"Legacy")).Append("</td><td>").Append(p.Attempt).Append("</td><td>").Append(p.CorrectFirst.HasValue?p.CorrectFirst.Value.ToString(Inv):"—").Append(" / ").Append(p.Planned.HasValue?p.Planned.Value.ToString(Inv):"—").Append("</td><td>").Append(p.Threshold.HasValue?p.Threshold.Value.ToString(Inv):"—").Append("</td><td>").Append(!p.CompletionObserved?"未记录完成":!p.Passed.HasValue?"未知":p.Passed.Value?"通过":"返回教学／未通过").Append("</td><td>").Append(E(String.Join(";",p.Flags))).Append("</td></tr>");
-                    h.Append("</table></div>");
-                }
-                h.Append("<h3>正式试次 · 正确率与反应时</h3><p>Stroop 正确率按可判定的已作答试次计算；Visual search 另将明确超时计为错误。RT 仅包含正确、未中断且时间一致的试次，无自动极端值删除。搜索 RT 包含寻找与手柄选择，按 12／24 个物品分别汇总。</p><div class='scroll'><table><tr><th>Block / 条件</th><th>任务 / 作答规则</th><th>一致性 / 物品数</th><th>可判定 / 试次</th><th>超时</th><th>正确率</th><th>正确 RT n</th><th>RT 中位数 ms</th><th>RT 均值 ms</th></tr>");
-                foreach(var b in a.Summaries().Where(x=>x.Scope=="Formal"))
-                    h.Append("<tr><td>").Append(b.Block).Append(" / ").Append(E(b.Condition)).Append("</td><td>").Append(E(b.TaskKind)).Append(" / ").Append(E(b.Rule)).Append("</td><td>").Append(b.TaskKind=="VisualSearch"?b.SetSize.HasValue?b.SetSize.Value.ToString(Inv):"未知":E(b.Congruence)).Append("</td><td>").Append(b.AccuracyN).Append(" / ").Append(b.Trials).Append("</td><td>").Append(b.TimedOut).Append("</td><td>").Append(Percent(b.Accuracy)).Append("</td><td>").Append(b.RtN).Append("</td><td>").Append(Num(b.MedianRt*1000)).Append("</td><td>").Append(Num(b.MeanRt*1000)).Append("</td></tr>");
-                h.Append("</table></div><h3>问卷原始条目</h3><p>observed、evaluated、negative_evaluation_worry 等条目分别报告，不自动合成 perceived evaluation 总分。</p><div class='scroll'><table><tr><th>Block / 条件</th><th>条目</th><th>分值</th><th>版本</th><th>标记</th></tr>");
-                foreach(var r in a.Ratings)h.Append("<tr><td>").Append(r.Block).Append(" / ").Append(E(r.Condition)).Append("</td><td>").Append(E(r.Item)).Append("</td><td>").Append(E(r.Value)).Append("</td><td>").Append(E(r.Version)).Append("</td><td>").Append(E(r.Flags)).Append("</td></tr>");
-                h.Append("</table></div><h3>眼动采样与正式任务 AOI</h3><p>原生样本没有可靠的 block 对齐，因此频率按整个记录报告。AOI 按已记录的任务上下文分组；占比含重复原生样本，不代表注视时长。</p>");
-                if(a.EyeAvailability.Any(x=>x.State=="MISSING"))
-                    h.Append("<p class='note'>记录中有眼动缺失或客户端故障。eye_availability.csv 列出原因及软件观察时间；DATA_RESUMED 只表示重新收到样本，不代表眼动有效或校准恢复。行为答案和反应时仍独立分析。</p>");
-                foreach(var e in a.EyeGroups.Where(x=>x.AcquisitionRows>0))h.Append("<p>原生记录：").Append(e.AcquisitionRows).Append("；回调接收频率：").Append(Num(e.ObservedHz)).Append(" Hz；SDK 联合射线有效标记：").Append(e.CombinedValid).Append(" / ").Append(e.AcquisitionRows).Append("；SDK 校准状态：").Append(E(Counts(e.Calibration))).Append("。</p>");
-                h.Append("<div class='scroll'><table><tr><th>Block / 条件 / 段</th><th>AOI 有效 / 观测</th><th>白板</th><th>眼睛</th><th>其余脸部</th></tr>");
-                foreach(var e in a.EyeGroups.Where(x=>x.Phase=="MainTask"))
-                {
-                    bool absent=a.Condition(e.Block)=="D"||a.Condition(e.Block)=="NoAvatar";
-                    h.Append("<tr><td>").Append(e.Block).Append(" / ").Append(E(a.Condition(e.Block))).Append(" / ").Append(e.Segment).Append("</td><td>").Append(e.AoiEligible).Append(" / ").Append(e.Observations).Append("</td><td>").Append(AoiPercent(e,"Task")).Append("</td><td>").Append(absent?"不适用":AoiPercent(e,"Eyes")).Append("</td><td>").Append(absent?"不适用":AoiPercent(e,"RemainingFace")).Append("</td></tr>");
-                }
-                h.Append("</table></div></section>");
-            }
-            h.Append("<section class='card'><h2>用于研究前</h2><p>核对实验条件和作答模式；将练习与正式任务分开；审查中断、缺失和极端反应时；按条件比较有效眼动比例；保留问卷版本。正式推断分析仍需根据预先确定的研究设计、参与者标识和清洗规则进行。</p><details><summary>完整分析规则 / methods.txt</summary><pre>").Append(E(methods)).Append("</pre></details></section></main></html>");return h.ToString();
-        }
-        static string AoiPercent(StudyEyeGroup e,string key){long n;e.Aoi.TryGetValue(key,out n);return Percent(e.AoiEligible==0?(double?)null:(double)n/e.AoiEligible);}
-        static string Num(double? n){return n.HasValue?n.Value.ToString("0.0",Inv):"—";}
-        static string Percent(double? n){return n.HasValue?(n.Value*100).ToString("0.0",Inv)+"%":"—";}
-        static string E(string value){return (value??"").Replace("&","&amp;").Replace("<","&lt;").Replace(">","&gt;").Replace("\"","&quot;").Replace("'","&#39;");}
-        static string Counts(Dictionary<string,long> counts){return String.Join(";",counts.OrderBy(x=>x.Key,StringComparer.Ordinal).Select(x=>x.Key+":"+x.Value.ToString(Inv)));}
+        internal static string Counts(Dictionary<string,long> counts){return String.Join(";",counts.OrderBy(x=>x.Key,StringComparer.Ordinal).Select(x=>x.Key+":"+x.Value.ToString(Inv)));}
 
         internal sealed class Table
         {

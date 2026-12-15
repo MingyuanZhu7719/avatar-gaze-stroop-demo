@@ -14,20 +14,20 @@ namespace AvatarStroop.Tests
     {
         static Dictionary<string,string> Fields(params string[] values)
         {var f=new Dictionary<string,string>();for(int i=0;i<values.Length;i+=2)f[values[i]]=values[i+1];return f;}
-        static Dictionary<string,string> TrialFields(string id,string task="InkColour",string outcome="Responded",string purpose="within_participant_pilot",bool retest=false)
+        internal static Dictionary<string,string> TrialFields(string id,string task="InkColour",string outcome="Responded",string purpose="within_participant_pilot",bool retest=false)
         {
             return Fields("participant_id","P001","session_id","unit-session","task",task,"phase","Formal","condition","Live","block_index",retest?"4":"0","block_attempt",retest?"2":"1",
                 "original_block_index","0","is_retest",retest?"true":"false","purpose",purpose,"learning_stage","formal","trial_id",id,"word","Red","ink","Green","congruent","false",
                 "onset_seconds","1","response_seconds",outcome=="Responded"?"1.25":"","rt_seconds",outcome=="Responded"?"0.25":"","correct",outcome=="Responded"?"true":outcome=="TimedOut"?"false":"",
                 "outcome",outcome,"response",task=="WordMeaning"?"Red":"Green","expected_answer",task=="WordMeaning"?"Red":"Green","reason",outcome=="Censored"?"fixed_duration_cutoff":"");
         }
-        static void Trial(PilotSessionRecorder r,Dictionary<string,string> f)
+        internal static void Trial(PilotSessionRecorder r,Dictionary<string,string> f)
         {
             Check.True(r.RecordObservation(.9,"trial_planned",f));Check.True(r.RecordObservation(1,"trial_presented",f));Check.True(r.RecordObservation(1.25,"trial_ended",f));
         }
-        static string Temp(){string p=Path.Combine(Path.GetTempPath(),"pilot-recording-test-"+Guid.NewGuid().ToString("N"));Directory.CreateDirectory(p);return p;}
-        static PilotStudyAnalysis Read(string path){using(var input=File.OpenRead(path))return PilotStudyAnalysis.Read(input,CancellationToken.None);}
-        static List<Dictionary<string,string>> Table(string report,string table)
+        internal static string Temp(){string p=Path.Combine(Path.GetTempPath(),"pilot-recording-test-"+Guid.NewGuid().ToString("N"));Directory.CreateDirectory(p);return p;}
+        internal static PilotStudyAnalysis Read(string path){using(var input=File.OpenRead(path))return PilotStudyAnalysis.Read(input,CancellationToken.None);}
+        internal static List<Dictionary<string,string>> Table(string report,string table)
         {
             var result=new List<Dictionary<string,string>>();
             using(var reader=File.OpenText(Path.Combine(Path.GetDirectoryName(report),table+".csv")))
@@ -71,6 +71,7 @@ namespace AvatarStroop.Tests
         }
         public static void Register(TestSuite suite)
         {
+            PilotReviewTests.Register(suite);
             suite.Run("pilot recorder preserves quoted raw values and never overwrites an existing session",()=>{
                 string temp=Temp();try{
                     string path;using(var r=new PilotSessionRecorder(temp,"P001","unit-session"))

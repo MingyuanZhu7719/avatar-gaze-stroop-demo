@@ -216,6 +216,10 @@ namespace AvatarStroop.Unity
             PilotAvatarGazeDirection=leftEye.forward.normalized;
             avatarRevision++;
         }
+        public bool PilotAoiRenderMatches => eyeAoiLastRenderFrame==Time.frameCount&&
+            eyeAoiLastRenderTaskRevision==presentationRevision&&eyeAoiLastRenderAvatarRevision==avatarRevision&&
+            PresentationIsAvailable()&&presentationCamera!=null&&presentationCamera.targetTexture==null;
+
         public Dictionary<string,string> PilotGazeAoi(Vector3 origin,Vector3 direction,bool valid)
         {
             var result=new Dictionary<string,string> {
@@ -229,9 +233,7 @@ namespace AvatarStroop.Unity
                 {"world_origin",PilotVector(origin)},{"world_direction",PilotVector(direction)} };
             if(!pilotViewActive||pilotObserver||pilotSession==null||pilotSession.Phase!=PilotPhase.Formal)
             {result["aoi_category"]="outside_task";result["aoi_reason"]="outside_formal_task";return result;}
-            if(eyeAoiLastRenderFrame!=Time.frameCount||eyeAoiLastRenderTaskRevision!=presentationRevision||
-                eyeAoiLastRenderAvatarRevision!=avatarRevision||!PresentationIsAvailable()||presentationCamera==null||
-                presentationCamera.targetTexture!=null)
+            if(!PilotAoiRenderMatches)
             {result["aoi_reason"]="no_matching_completed_render";return result;}
             // Record the axes the participant actually saw, including Yoked and
             // synthetic direct gaze. Never promote fallback to a measured eye.

@@ -347,7 +347,27 @@ namespace AvatarStroop.Unity.Editor
                 var p=view.PilotObserverEyePosition;var q=view.PilotObserverFacing;var gaze=(WorldSpaceExperimentView.CenteredParticipantReference-p).normalized;
                 view.ApplyPilotAvatar(new Vec3(p.x,p.y,p.z),new Rotation(q.x,q.y,q.z,q.w),new Vec3(gaze.x,gaze.y,gaze.z),true,true,true);
                 Require(view.AvatarRoot.gameObject.activeInHierarchy&&!view.HeadHeld&&!view.EyesHeld,"valid avatar pose failed");
+#if STROOP_XR_PREVIEW
+                // Simulated post-render passes on the existing classroom view.
+                // No headset, file writer, acquisition or network session.
+                var gate=new PilotRenderGate();
+                int frame=Time.frameCount;
+                Require(!gate.Begin(frame,view.PilotAoiRenderMatches,"Left"),"unmatched initial pass spent the frame");
+                Invoke(view,"ObserveViveEyeAoiCameraRender",view.PilotCamera);
+                Require(gate.Begin(frame,view.PilotAoiRenderMatches,"Right"),"matching classroom callback did not reach AOI capture");
+                var aoi=view.PilotGazeAoi(view.PilotCamera.transform.position,Vector3.forward,false);
+                Require(aoi["aoi_reason"]=="invalid_ray"&&aoi["render_frame"]==frame.ToString(),
+                    "invalid direction must remain an observation on its original frame");
+                gate.Commit(frame,true);
+                Invoke(view,"ObserveViveEyeAoiCameraRender",view.PilotCamera);
+                Require(!gate.Begin(frame,view.PilotAoiRenderMatches,"Left")&&gate.Summary()["duplicate_skipped"]=="1",
+                    "additional camera pass would duplicate the same analysis view");
+                Require(!session.CurrentTrial.Onset.HasValue,"synthetic AOI callbacks acknowledged an unseen trial");
+#endif
                 view.ApplyPilotAvatar(new Vec3(p.x,p.y,p.z),new Rotation(q.x,q.y,q.z,q.w),new Vec3(0,0,0),true,false,true);
+#if STROOP_XR_PREVIEW
+                Require(!view.PilotAoiRenderMatches,"avatar update reused a completed render from an earlier revision");
+#endif
                 Require(view.AvatarRoot.gameObject.activeInHierarchy&&!view.HeadHeld&&view.EyesHeld,"eye loss hides valid head");
                 Require(!view.PilotAvatarGazeValid&&Vector3.Dot(view.PilotAvatarGazeDirection,view.PilotAvatarHeadForward)>.9999f,
                     "missing gaze should use the head axis without claiming measured gaze");

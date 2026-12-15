@@ -110,7 +110,8 @@ namespace AvatarStroop.Tests
                     Check.Equal(1,File.ReadAllLines(Path.Combine(files.Output,"eye_quality.csv")).Length);
                     Check.Equal(1,File.ReadAllLines(Path.Combine(files.Output,"aoi_observations.csv")).Length);
                     Check.True(File.ReadAllText(Path.Combine(files.Output,"sources.csv")).Contains("\"formal-session-v1\",\"NOT_REQUESTED_TRAINING\",\"false\",\"0\","));
-                    Check.True(File.ReadAllText(Path.Combine(files.Output,"report.html")).Contains("不是丢失样本或 0% 有效率"));
+                    string html=File.ReadAllText(Path.Combine(files.Output,"report.html"));
+                    Check.True(html.Contains("Training deliberately omits eye capture")&&html.Contains("Leave training validity undefined"));
                 }
             });
             suite.Run("study reports separate tutorial exam and formal data and preserve exam result provenance",()=>{
@@ -130,7 +131,8 @@ namespace AvatarStroop.Tests
                     Check.True(training.Contains("reconstructed_correct")&&training.Contains("\"tutorial-exam-v1\"")&&training.Contains("\"explicit\",\"true\""));
                     Check.Equal(2,File.ReadAllLines(Path.Combine(files.Output,"contrasts.csv")).Length);
                     string html=File.ReadAllText(Path.Combine(files.Output,"report.html"));
-                    Check.True(html.Contains("training_attempts.csv")&&html.Contains("1 个正式试次；1 个教学试次；10 个考试／旧版练习试次"));
+                    Check.True(html.Contains("training_attempts.csv")&&html.Contains("1 formal trial · 1 tutorial trial · 10 exam or practice trials"));
+                    ReportLanguageTests.CheckEnglishFiles(files.Output,false);
                 }
             });
             suite.Run("full visual search VRAW4 and CSV preserve 104 trials layouts timeouts and identical analysis tables",()=>{

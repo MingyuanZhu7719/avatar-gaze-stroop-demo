@@ -271,6 +271,12 @@ namespace AvatarStroop.Runtime
             const int MaximumCellChars=1048576,MaximumRowChars=4194304,MaximumColumns=1024;
             readonly TextReader text;readonly CancellationToken token;
             internal CsvRows(TextReader input,CancellationToken cancellation){text=input;token=cancellation;}
+            internal string[] NextChecked()
+            {
+                try{return Next();}
+                catch(TruncatedCsv e){throw new InvalidDataException("The CSV ends inside a quoted field. Select the complete, closed original recording.",e);}
+                catch(InputLimit e){throw new InvalidDataException("The CSV exceeds the supported field size, column count or row length.",e);}
+            }
             internal string[] Next()
             {
                 var fields=new List<string>();var cell=new StringBuilder();bool quoted=false,closed=false,any=false;int chars=0;

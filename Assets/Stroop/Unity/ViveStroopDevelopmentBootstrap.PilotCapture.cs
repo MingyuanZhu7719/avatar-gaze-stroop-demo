@@ -10,10 +10,14 @@ namespace AvatarStroop.Unity
 {
     public sealed partial class ViveStroopDevelopmentBootstrap
     {
+        PilotRenderGate pilotRenderGate;
+        Camera pilotRenderCamera;
+        int pilotCameraOrdinal;
+
         void PilotAfterRender(Camera camera)
         {
             if (!PilotSelected || pilotSession == null || pilotConsent < 2 || pilotClosed ||
-                camera != view.PilotCamera || !rig.HeadReady || !rig.XrFocused || camera.cullingMask == 0)
+                camera == null || camera != view.PilotCamera || !rig.HeadReady || !rig.XrFocused || camera.cullingMask == 0)
                 return;
 
             // A search cue and a rendered search array have different onsets.
@@ -24,16 +28,25 @@ namespace AvatarStroop.Unity
                     pilotSession.Phase == PilotPhase.Exam || pilotSession.Phase == PilotPhase.Formal))
                 PilotAction(() => pilotSession.MarkPresented(trial.Id));
 
-            if (pilotRecorder == null || !pilotSession.EyeRecordingRequested) return;
+            if (pilotClosed || pilotRecorder == null || !pilotSession.EyeRecordingRequested) return;
+            int frame = Time.frameCount;
+            var activeEye = camera.stereoActiveEye;
+            string pass = activeEye == Camera.MonoOrStereoscopicEye.Left ? "Left" :
+                activeEye == Camera.MonoOrStereoscopicEye.Right ? "Right" : "Mono";
+            if (!pilotRenderGate.Begin(frame, view.PilotAoiRenderMatches, pass)) return;
+            if (pilotRenderCamera != camera) { pilotRenderCamera = camera; pilotCameraOrdinal++; }
             var direction = new Vector3((float)pilotEyeDirection.X, (float)pilotEyeDirection.Y, (float)pilotEyeDirection.Z);
             var fields = view.PilotGazeAoi(rig.PilotHeadPosition, direction, pilotEyeValid);
             foreach (var context in PilotContext()) fields[context.Key] = context.Value;
             AddPilotFrameIdentity(fields);
+            fields["analysis_view"] = PilotRenderGate.View;
+            fields["render_camera_id"] = "participant_" + pilotCameraOrdinal.ToString(CultureInfo.InvariantCulture);
+            fields["render_stereo_eye"] = pass;
             fields["participant_eye_valid"] = pilotEyeValid ? "true" : "false";
             fields["live_eye_fallback"] = pilotSession.LiveEyeFallback ? "true" : "false";
             fields["live_degraded"] = pilotSession.LiveDegraded ? "true" : "false";
             fields["ray_origin_basis"] = "headset_centre_approximation_not_anatomical_eye_origin";
-            pilotRecorder.RecordObservation(sharedClock.Now, "gaze_aoi", fields);
+            pilotRenderGate.Commit(frame, pilotRecorder.RecordObservation(sharedClock.Now, "gaze_aoi", fields));
         }
 
         void UpdatePilotCapture()
