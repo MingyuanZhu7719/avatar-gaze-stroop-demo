@@ -45,6 +45,7 @@ namespace AvatarStroop.Core
         public double? FormalStartTime {get;private set;}
         public double FormalElapsedSeconds {get{return FormalStartTime.HasValue?Math.Max(0,Math.Min(Configuration.BlockSeconds,Now()-FormalStartTime.Value)):0;}}
         public double CountdownRemaining {get{return Phase==PilotPhase.Countdown?Math.Max(0,countdownEnd-Now()):0;}}
+        public bool IsBlockCountdown => Phase==PilotPhase.Countdown&&formalCountdown;
         public double BlockRemaining {get{return Phase==PilotPhase.Formal?Math.Max(0,blockEnd-Now()):0;}}
         public double RestRemaining {get{return Phase==PilotPhase.Rest?Math.Max(0,restEnd-Now()):0;}}
         public double CelebrationRemaining {get{return Phase==PilotPhase.Celebration?Math.Max(0,celebrationEnd-Now()):0;}}
@@ -138,6 +139,19 @@ namespace AvatarStroop.Core
             formalCountdown=true;CurrentTrial=null;FormalStartTime=null;trialIndex=0;cachedChunk=null;cachedChunkIndex=-1;
             SetRecordingWindow(true);countdownEnd=Now()+Configuration.CountdownSeconds;Move(PilotPhase.Countdown);
             Emit("formal_countdown","block_seconds",N(Configuration.BlockSeconds),"list_index",I(Configuration.ListIndices(Task)[plannedBlockPosition]));
+        }
+        public void CancelBlockCountdown(string reason)
+        {
+            // The current readiness observation wins even if a delayed poll has
+            // crossed the countdown deadline. Never Tick before cancelling.
+            if(!IsBlockCountdown)throw new InvalidOperationException("No formal countdown is active.");
+            if(String.IsNullOrWhiteSpace(reason))throw new ArgumentException("Explicit cancellation reason required.",nameof(reason));
+            Emit("formal_countdown_cancelled","reason",reason,"remaining_seconds",N(CountdownRemaining));
+            formalCountdown=false;countdownEnd=0;
+            ResetLiveEyeState();
+            // Keep this prepared attempt and its task-wide recording window.
+            // Stopping native capture would revoke it for the rest of this run.
+            Move(PilotPhase.BlockReady);
         }
         public void Continue()
         {
@@ -255,7 +269,7 @@ namespace AvatarStroop.Core
         }
         public void InterruptBlock(string reason)
         {
-            if(Phase!=PilotPhase.Formal&&!(Phase==PilotPhase.Countdown&&formalCountdown))throw new InvalidOperationException("No active formal block.");
+            if(Phase!=PilotPhase.Formal&&!IsBlockCountdown)throw new InvalidOperationException("No active formal block.");
             if(String.IsNullOrWhiteSpace(reason))throw new ArgumentException("Explicit interruption reason required.");
             CloseFallback(Math.Min(Now(),blockEnd),"block_interrupted");
             if(CurrentTrial!=null&&CurrentTrial.Outcome=="Pending")FinishTrial("Interrupted",null,null,reason);

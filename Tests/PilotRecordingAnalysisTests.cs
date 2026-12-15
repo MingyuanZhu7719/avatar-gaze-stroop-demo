@@ -76,6 +76,9 @@ namespace AvatarStroop.Tests
                     string path;using(var r=new PilotSessionRecorder(temp,"P001","unit-session"))
                     {path=r.FilePath;Check.True(r.RecordObservation(0,"session_created",Fields("note","=unsafe, \"quoted\"\nnewline","purpose","within_participant_pilot")));Check.True(r.Complete("Completed"));}
                     var a=Read(path);Check.Equal("=unsafe, \"quoted\"\nnewline",a.Configuration["note"]);
+                    var manifest=a.EventDetails.Single(f=>f["record_kind"]=="manifest");
+                    Check.Equal("0.3",manifest["pose_warning_seconds"]);
+                    Check.Equal("0.5",manifest["pose_expiry_seconds"]);
                     Check.Throws<IOException>(()=>new PilotSessionRecorder(temp,"P001","unit-session"));
                 }finally{Directory.Delete(temp,true);}
             });
@@ -309,7 +312,7 @@ namespace AvatarStroop.Tests
                         for(int i=0;i<5&&s.Phase!=PilotPhase.Ended;i++)
                         {
                             s.SetLiveEyeAvailability(true);clock.Advance(3);s.BeginBlock();clock.Advance(5);s.Tick();answer();
-                            if(interrupt&&s.Condition==PilotCondition.Live&&!s.IsRetest)s.InterruptBlock("operator_pose_expired_300ms");
+                            if(interrupt&&s.Condition==PilotCondition.Live&&!s.IsRetest)s.InterruptBlock("operator_pose_expired_500ms");
                             else
                             {
                                 clock.Advance(3);s.Tick();clock.Advance(6);s.Tick();

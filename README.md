@@ -1,6 +1,6 @@
 # Avatar gaze and Stroop demo
 
-The [Vive-Study contingency pilot 3.2.1](docs/contingency-pilot.md) uses one package for both PCs. The Operator creates a room. The Participant station guides the researcher through task selection, replay assignment and a review of the actual counterbalanced order. Each selected task has four timed conditions in Study mode (Live, Yoked, sustained gaze and no avatar). Source library mode collects independent Live recordings. The update preserves the `contingency-pilot-v1` protocol and CSV format. Build with `--contingency-pilot`. Protocol approval and two-PC headset acceptance remain pending. [Reuse notes](docs/legacy-code-reuse.md) document the supplied Vive projects and retained components.
+The [Vive-Study contingency pilot 3.4.1](docs/contingency-pilot.md) uses one package for both PCs. A local assignment sheet can fill the participant setup from an anonymous ID. The operator confirms the intended participant once, then both headsets start automatically. Study mode runs four timed conditions per task (Live, Yoked, sustained gaze and no avatar). Source library mode collects independent Live recordings. Build with `--contingency-pilot`. Protocol approval and two-PC Vive acceptance remain pending. [Reuse notes](docs/legacy-code-reuse.md) document the supplied Vive projects and retained components.
 
 Unity development software for a VR Stroop task with automatic or live operator-controlled avatar gaze, participant-local eye tracking, and post-block ratings.
 
@@ -30,14 +30,19 @@ The [experiment design](docs/experiment-design.md) defines the research baseline
 
 ## Run a VIVE package
 
-### Vive-Study contingency pilot 3.2.1
+### Vive-Study contingency pilot 3.4.1
 
-Use matching 3.2.1 clients on both PCs. This patch prevents bursts of waiting updates during headset startup from overflowing the pilot receive queue. Both eye streams must be ready at Live admission. If a signal drops during the task, that avatar uses its head direction until recovery. A continuous gap of at least one second flags the original block for descriptive analysis only and prevents publishing its replay. The analyzer pairs Live and Yoked within each session, exports a block audit and provides exploratory gaze and timing reports.
+Use matching 3.4.1 packages. To preassign sessions, copy the Participant package's `Study/session-plan.example.csv` to `Study/session-plan.csv` beside the launcher before startup. Fill one row per anonymous ID. Use paths relative to the plan for Study clips. The [pilot guide](docs/contingency-pilot.md) covers the exact columns and manual setup.
 
-1. Launch `AvatarStroopViveEyePreview.exe` from matching complete packages on both PCs. Use **Eye tools** before setup if you need to check tracking.
-2. On **Operator**, select **Create room**. On **Participant**, select **Set up session**. Enter the anonymous ID, enrollment slot and observer ID. Select the session type and one or more of the five tasks.
-3. In **Study**, assign a matching Yoked clip per task using **Browse** or a pasted path. In **Review**, check the order, enter the room code and select **Join room**. If you need to collect clips first, use **Source library** for a separate Live-only session.
-4. Select **Confirm participant** on Operator and **Start headset** on both PCs. After the participant's headset choices, tutorial and exam, use **Begin block** on Participant. Follow the [pilot session guide](docs/contingency-pilot.md) through file closure and **Open CSV**.
+1. Launch `AvatarStroopViveEyePreview.exe` on both PCs. Use **Eye tools** before setup for an optional tracking check. On **Operator**, select **Create room**.
+2. On **Participant**, select **Set up session**. Enter the ID (e.g. `P001` or `001`) and room code. A matching plan row takes precedence over suggestions. To override the plan, select **Enter manually**.
+3. In manual mode, check the slot (`P001` suggests `0`) and observer ID (initially `R01`). **Tasks and settings** changes the task list and block settings. Use **Assign clips** in **Study** for one Yoked file per task, or choose **Source library** to collect Live clips. In either setup mode, verify the actual task and condition order and select **Join room**.
+4. On **Operator**, verify the peer and select **Confirm participant**. Both headsets start automatically. The participant makes two separate recording choices in the headset and uses the controller for training, exam, rest and task transitions. Each formal block starts with a five-second countdown once both sides are ready.
+5. Use **Details** to compare Photon server round trips, Participant-side Live echo timing and gaps between received poses. These measures cannot establish headset display latency. At the end, wait for **Closed** on the Participant PC before selecting **Open CSV**.
+
+After successful manual pairing the station remembers the observer, mode, selected tasks, duration, retest and display options. Participant ID, slot, room code, file paths and recording choices stay out of saved preferences.
+
+Live requires both eye signals before the countdown. During a block, missing gaze falls back to head direction. A continuous gap of at least one second flags the block for descriptive analysis only and prevents publishing its replay. The analyzer pairs Live and Yoked within each session, exports a block audit and provides exploratory gaze and timing reports.
 
 ### Earlier A/B/C/D and development packages
 

@@ -4,17 +4,11 @@ using AvatarStroop.Core;
 
 namespace AvatarStroop.Runtime
 {
-    // A desktop click belongs to the exact BlockReady panel that was shown.
-    // Only the next input poll can start its countdown. No GUI callback reads
-    // the controller, updates eye availability or advances the protocol.
+    // Only the participant's input poll drives the protocol clock. Desktop
+    // rendering and button events cannot arm or advance a formal countdown.
     public sealed class PilotBlockAdmission
     {
-        const double MaximumClickAgeSeconds = .3;
-        PilotSession observed;
-        int block, frame;
-        double observedAt;
-        string wait;
-        bool requested;
+        public string WaitReason { get; private set; }
 
         public static string StateKey(PilotSession session)
         {
@@ -23,71 +17,81 @@ namespace AvatarStroop.Runtime
                 session.BlockIndex.ToString(CultureInfo.InvariantCulture);
         }
 
-        public string WaitReason(PilotSession session, int currentFrame, double now)
+        // The operator only acknowledges a current request. Non-Live conditions
+        // use status alone. Eye availability is a separate Live admission check.
+        public static bool CanAcknowledge(PilotPeerFrame request, bool headsetReady)
         {
-            if (session == null || session.Phase != PilotPhase.BlockReady)
-                return "Finish the current step first.";
-            if (requested) return "Checking the start request.";
-            if (!SameBlock(session) || frame != currentFrame || !Fresh(now))
-                return "Waiting for a current headset and controller check.";
-            return wait;
+            return headsetReady && request != null && !String.IsNullOrEmpty(request.Condition) &&
+                (request.Phase == nameof(PilotPhase.BlockReady) ||
+                 request.Phase == nameof(PilotPhase.Countdown) && request.CountdownSeconds > 0) &&
+                (request.Condition != nameof(PilotCondition.Live) || request.SharePose && request.HeadValid);
         }
 
-        public void Request(PilotSession session, int currentFrame, double now)
+        static string EquipmentWait(PilotSession session, double now, string inputWait,
+            bool connected, PilotPeerFrame status, PilotPeerFrame pose)
         {
-            var reason = WaitReason(session, currentFrame, now);
-            if (reason != null) throw new InvalidOperationException(reason);
-            requested = true;
-        }
-
-        bool SameBlock(PilotSession session)
-        {
-            // BlockIndex increases across tasks and replacement attempts.
-            return ReferenceEquals(session, observed) && session.BlockIndex == block;
-        }
-
-        bool Fresh(double now)
-        {
-            return observedAt >= 0 && now >= observedAt && now - observedAt <= MaximumClickAgeSeconds;
-        }
-
-        // Returns a one-time cancellation notice only if a click was rejected.
-        // 'peer' has already passed the matching-state and receipt-age checks in TryPose.
-        public string Observe(PilotSession session, int currentFrame, double now, string inputWait,
-            bool connected, bool participantEyeReady, PilotPeerFrame peer)
-        {
-            bool consume = requested;
-            requested = false;
-            bool current = consume && SameBlock(session) && frame + 1 == currentFrame && Fresh(now);
-            observed = session;
-            block = session.BlockIndex;
-            frame = currentFrame;
-            observedAt = now;
-            wait = Eligibility(session, inputWait, connected, participantEyeReady, peer);
-            if (!consume) return null;
-            if (!current) return "Start request expired. Check the current block and select Begin block again.";
-            if (wait != null) return "Block did not start. " + wait + " Select Begin block again when ready.";
-            session.BeginBlock();
+            if (inputWait != null) return inputWait;
+            if (!connected) return "Ask the operator to confirm this participant in the room.";
+            // Do not accept a delayed acknowledgement from a previous task,
+            // block, replacement attempt or cancelled countdown.
+            if (status == null || status.StateKey != StateKey(session) ||
+                status.Condition != session.Condition.ToString() ||
+                !(status.ReceivedAt >= 0 && now >= status.ReceivedAt &&
+                  now <= status.ReceivedAt + PilotWozLink.MaximumPoseAgeSeconds))
+                return "Waiting for the operator to receive this block.";
+            bool acknowledged = status.Phase == nameof(PilotPhase.BlockReady);
+            if (session.IsBlockCountdown)
+            {
+                // The first replies still refer to BlockReady for one round trip.
+                acknowledged = status.Phase == nameof(PilotPhase.Countdown) ||
+                    (acknowledged && session.CountdownRemaining > session.Configuration.CountdownSeconds - 1);
+            }
+            if (!acknowledged || !status.OperatorReady)
+                return "Waiting for the operator's headset and classroom view.";
+            if (session.Condition == PilotCondition.Live && pose == null)
+                return "Waiting for the operator's head pose.";
             return null;
         }
 
-        static string Eligibility(PilotSession session, string inputWait, bool connected,
-            bool participantEyeReady, PilotPeerFrame peer)
+        // Advance once per participant poll. Validate equipment BEFORE the call
+        // to SetLiveEyeAvailability, which can tick across the countdown deadline.
+        // Return only a fresh Live pose to the renderer and recording pipeline.
+        public PilotPeerFrame Advance(PilotSession session, double now, string inputWait,
+            bool connected, bool participantEyeReady, PilotPeerFrame status)
         {
-            if (session.Phase != PilotPhase.BlockReady) return "The session has moved to another step.";
-            if (inputWait != null) return inputWait;
-            if (session.Condition == PilotCondition.Live)
+            bool live = session.Condition == PilotCondition.Live &&
+                (session.Phase == PilotPhase.BlockReady || session.IsBlockCountdown || session.Phase == PilotPhase.Formal);
+            var pose = live && connected && PilotWozLink.PoseCurrent(status, StateKey(session), now,
+                PilotWozLink.MaximumPoseAgeSeconds) ? status : null;
+            bool waiting = session.Phase == PilotPhase.BlockReady;
+            bool counting = session.IsBlockCountdown;
+            WaitReason = waiting || counting ? EquipmentWait(session, now, inputWait, connected, status, pose) : null;
+
+            if (counting && WaitReason != null)
             {
-                if (!connected) return "Ask the operator to confirm this participant in the room.";
-                if (!participantEyeReady) return "Check the participant's headset fit and HTC eye tracking.";
-                if (peer == null) return "Waiting for the operator's head pose. Check their headset and room connection.";
-                if (!peer.EyeValid) return "Ask the operator to check their HTC eye tracking.";
-                var remaining = session.LiveRecoveryRemaining;
-                if (remaining > 0)
-                    return "Keep both gaze signals stable for " +
-                        Math.Ceiling(remaining).ToString(CultureInfo.InvariantCulture) + " s.";
+                session.CancelBlockCountdown(inputWait != null ? "participant_not_ready" :
+                    !connected ? "room_unavailable" : "operator_not_ready");
+                return null;
             }
-            return session.CanBeginBlock ? null : "Waiting for the block to become ready.";
+
+            string eyeReason = pose == null ? "operator_pose_unavailable" :
+                !participantEyeReady ? (pose.EyeValid ? "participant_eye_unavailable" : "both_eyes_unavailable") :
+                !pose.EyeValid ? "operator_eye_unavailable" : null;
+            session.SetLiveEyeAvailability(eyeReason == null, eyeReason);
+            if (!waiting || WaitReason != null) return pose;
+
+            if (live && !participantEyeReady)
+                WaitReason = "Waiting for the participant's eye signal. Look ahead and check the headset fit.";
+            else if (live && !pose.EyeValid)
+                WaitReason = "Waiting for the operator's eye signal. Check HTC eye tracking.";
+            else if (session.LiveRecoveryRemaining > 0)
+                WaitReason = "Keep both gaze signals stable for " +
+                    Math.Ceiling(session.LiveRecoveryRemaining).ToString(CultureInfo.InvariantCulture) + " s.";
+            else if (session.CanBeginBlock)
+                session.BeginBlock();
+            else
+                WaitReason = "Waiting for the block to become ready.";
+            return pose;
         }
     }
 }

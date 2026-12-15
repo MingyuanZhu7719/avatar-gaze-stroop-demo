@@ -136,10 +136,26 @@ namespace AvatarStroop.Unity.Editor
                 Require(session.Phase==(attempt==0?PilotPhase.Tutorial:PilotPhase.BlockReady),"exam retry boundary changed");
             }
             view.ApplyPilotSession(session,3,0);Render(view,"block-ready");
-            Require(VisibleText(view).Contains("Release all buttons.")&&!VisibleText(view).Contains("Pull the trigger"),"participant asked to start researcher-controlled block");
+            string ready=VisibleText(view).Replace("\n"," ");
+            Require(ready.Contains("Release all buttons.")&&ready.Contains("Look ahead.")&&
+                ready.Contains("countdown starts when both are ready.")&&!ready.Contains("Pull the trigger")&&
+                !ready.Contains("Wait for the researcher"),"participant lacks hands-free start guidance");
+            Readable(view,"previewInputText",17);
+            session.BeginBlock();clock.Now+=1;view.ApplyPilotSession(session,3,0);
+            session.CancelBlockCountdown("operator_not_ready");view.ApplyPilotSession(session,3,0);
+            Require(VisibleText(view).Replace("\n"," ")==ready&&!Named(view,"PhaseRemainingSeconds").gameObject.activeInHierarchy,
+                "cancelled countdown is still visible");
+            clock.Now=Math.Ceiling(clock.Now);
             session.BeginBlock();view.ApplyPilotSession(session,3,0);Render(view,"block-countdown");
             Require(VisibleText(view).Contains("Block starts in"),"formal countdown mistaken for practice");
-            clock.Now+=5;session.Tick();clock.Now+=2;session.Tick();clock.Now+=6;session.Tick();
+            for(int seconds=5;seconds>0;seconds--)
+            {
+                view.ApplyPilotSession(session,3,0);
+                Require(Named(view,"PhaseRemainingSeconds").GetComponent<TextMesh>().text==seconds.ToString(),
+                    "participant countdown missed "+seconds);
+                clock.Now++;session.Tick();
+            }
+            clock.Now+=2;session.Tick();clock.Now+=6;session.Tick();
             int ordinal=0;
             while(session.Phase==PilotPhase.Questionnaire)
             {
@@ -371,6 +387,33 @@ namespace AvatarStroop.Unity.Editor
                 var view=View();var originalEye=view.PilotObserverEyePosition;var originalFacing=view.PilotObserverFacing;
                 view.ConfigurePilotObserver(true);view.PilotCamera.transform.SetPositionAndRotation(originalEye,originalFacing);
                 Require(view.Role==Actor.Operator,"same participant scene cannot switch to observer role");
+                var ready=new PilotPeerFrame{Phase="BlockReady",Task="InkColour",Condition="Live",SharePose=true};
+                view.SetPilotOperatorState(ready);
+                Require(VisibleText(view).Contains("Check your eye tracking"),"operator missing local gaze guidance");
+                Readable(view,"phaseText",17);Readable(view,"messageText",17);
+                view.PilotOperatorGazeReady=true;view.SetPilotOperatorState(ready);
+                Require(VisibleText(view).Contains("Check participant gaze"),"operator missing remote gaze guidance");
+                Readable(view,"phaseText",17);
+                ready.EyeValid=true;view.SetPilotOperatorState(ready);
+                Require(VisibleText(view).Contains("Starts when both are ready."),"operator missing hands-free start cue");
+                Render(view,"observer-block-ready");
+                foreach(bool share in new[]{true,false})
+                {
+                    for(byte seconds=5;seconds>0;seconds--)
+                    {
+                        view.SetPilotOperatorState(new PilotPeerFrame{Phase="Countdown",Task="InkColour",
+                            Condition=share?"Live":"NoAvatar",SharePose=share,CountdownSeconds=seconds});
+                        var shown=VisibleText(view);
+                        Require(shown.Contains("Block starts in "+seconds+" s")&&!shown.Contains("InkColour")&&
+                            !shown.Contains("NoAvatar")&&(share||shown.Contains("Status only.")),"operator lost countdown or leaked task data");
+                        if(seconds==5)Render(view,share?"observer-countdown":"observer-countdown-status");
+                    }
+                    Readable(view,"phaseText",17);Readable(view,"messageText",17);
+                    view.SetPilotOperatorState(new PilotPeerFrame{Phase="BlockReady",SharePose=share});
+                    Require(!VisibleText(view).Contains("Block starts in"),"operator retained a cancelled countdown");
+                }
+                view.SetPilotOperatorState(new PilotPeerFrame{Phase="Countdown"});
+                Require(!VisibleText(view).Contains("Block starts in"),"exam labelled as a formal block");
                 view.SetPilotOperatorState(new PilotPeerFrame{Phase="Formal",Task="InkColour",SharePose=true});
                 view.ApplyPilotAvatar(new Vec3(-.5,1.6,0),Rotation.Identity,new Vec3(0,0,1),true,true,true);
                 Require(!Named(view,"Stimulus").gameObject.activeInHierarchy,"observer can see stimulus");

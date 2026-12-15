@@ -18,6 +18,7 @@ namespace AvatarStroop.Unity
         int pilotRecordingChoice=-1;
         Transform pilotDivider,pilotSelection,pilotScale;
         TextMesh[] pilotScaleValues;
+        public bool PilotOperatorGazeReady {get;set;}
 
         static string PilotTaskName(PilotTask task) => AvatarStroop.Runtime.PilotStudySetup.TaskLabel(task);
 
@@ -118,10 +119,10 @@ namespace AvatarStroop.Unity
                     break;
                 case PilotPhase.BlockReady:
                     LayoutPilotPage(area,PilotTaskName(pilotSession.Task),PilotTaskInstructions(pilotSession.Task),
-                        "Release all buttons.\nWait for the researcher.");
+                        "Release all buttons.\nLook ahead. The countdown\nstarts when both are ready.");
                     break;
                 case PilotPhase.Countdown:
-                    PilotNumber(area,Math.Ceiling(pilotSession.CountdownRemaining).ToString("0",CultureInfo.InvariantCulture));
+                    PilotNumber(area,Math.Max(1,Math.Ceiling(pilotSession.CountdownRemaining)).ToString("0",CultureInfo.InvariantCulture));
                     PilotLine(phaseText,pilotSession.EyeRecordingRequested?"Block starts in":"Practice exam starts in",area,PilotTitle,.090f,PilotAccent,true);
                     PilotLine(messageText,PilotTaskName(pilotSession.Task),area,new Rect(.06f,.65f,.88f,.14f),.09f,Color.white,true);
                     break;
@@ -269,6 +270,19 @@ namespace AvatarStroop.Unity
             string title=pilotPeer==null?"Observer":PilotObserverActivity(pilotPeer.Phase);
             string detail=pilotPeer==null?"Waiting for a current\nparticipant signal.":
                 pilotPeer.SharePose?"Observe naturally.\nDo not give hints.":"Status only.\nNo participant view.";
+            if(pilotPeer?.Phase==nameof(PilotPhase.BlockReady))
+            {
+                if(pilotPeer.SharePose&&!PilotOperatorGazeReady)title="Check your eye tracking";
+                else if(pilotPeer.SharePose&&!pilotPeer.EyeValid)title="Check participant gaze";
+                detail="Look ahead.\nStarts when both are ready.";
+            }
+            else if(pilotPeer?.Phase==nameof(PilotPhase.Countdown)&&pilotPeer.CountdownSeconds>=1&&pilotPeer.CountdownSeconds<=5)
+            {
+                // Mirror the participant's current number. A second observer
+                // timer could continue after the participant cancels the start.
+                title="Block starts in "+pilotPeer.CountdownSeconds+" s";
+                if(pilotPeer.SharePose)detail="Keep looking ahead.\nDo not give hints.";
+            }
             // Camera-relative and below the face. This leaves both eyes and
             // the participant's mouth area clear in the neutral head pose.
             PositionBacking(footerBacking,area,new Rect(.04f,.81f,.92f,.37f),true);

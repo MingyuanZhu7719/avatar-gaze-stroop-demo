@@ -22,7 +22,7 @@ rehearsal = load("vive_rehearsal_build", "build-vive-eye-preview.py")
 photon = load("vive_woz_photon_sdk", "photon-sdk.py")
 PILOT_PROTOCOL = "contingency-pilot-v1"
 PILOT_MARKER = "contingency-pilot.enabled"
-PILOT_PRODUCT_VERSION = "3.2.1"
+PILOT_PRODUCT_VERSION = "3.4.1"
 
 
 def recording_options(controlled, legacy, woz, participant, pilot=False):
@@ -125,16 +125,23 @@ def start_here_text(controlled=False, legacy=False, guide="", woz=False, partici
                 "Run AvatarStroopViveEyePreview.exe on each PC. Opening the package starts no XR view, task, network connection or recording.\n"
                 "Use Eye tools before starting setup if you need to check tracking.\n\n"
                 "1. On the Operator PC, select Create room and share the room code with the researcher at the Participant PC.\n"
-                "2. On the Participant PC, select Set up session. In Session, enter the anonymous participant ID, enrollment slot and observer ID.\n"
+                "2. On the Participant PC, select Set up session. Enter the participant ID and room code. P001 suggests slot 0, P002 slot 1.\n"
+                "   Check the slot, observer and mode. Edit the suggested slot if the original assignment differs.\n"
                 "   Choose Study for Live WoZ, Yoked replay, sustained gaze and no avatar. Choose Source library to collect Live clips only.\n"
-                "3. In Tasks, select Ink colour, Word meaning, Same direction, Opposite direction or Visual search (backpacks). You can combine tasks.\n"
-                "4. In Study, use Browse or paste a path in Clips. Each task needs a matching independently acquired source clip.\n"
-                "5. In Review, check the assigned order and enter the room code. Select Join room to validate the files and connect.\n"
-                "6. On the Operator PC, verify the peer and select Confirm participant. Select Start headset on each PC.\n"
+                "3. Use Tasks and settings to change Ink colour, Word meaning, Same direction, Opposite direction or Visual search (backpacks).\n"
+                "   After manual pairing the station remembers task and observer settings, but never the participant, slot, clips or room.\n"
+                "4. For Study, choose Assign clips and Browse or paste a path. Each task needs a matching independently acquired source clip.\n"
+                "   Optional: prepare session-plan.csv beside this guide before startup using session-plan.example.csv as a template.\n"
+                "   The plan supplies the assignment for each ID. Select Enter manually to use editable settings instead.\n"
+                "5. Check the assigned order and select Join room to validate the files and connect.\n"
+                "6. On the Operator PC, verify the peer and select Confirm participant. Both headsets start automatically.\n"
                 "7. The participant makes both recording and sharing choices in the headset. Tutorial and exam save task responses only.\n"
-                "   Eye recording is limited to formal windows. After the exam, select Begin block on the Participant PC for each ready block.\n"
+                "   Eye recording is limited to formal windows. After passing the exam or finishing a rest, press and release Trigger in the headset.\n"
+                "   Both headsets must be tracked and focused. Release all buttons. The five-second countdown starts automatically\n"
+                "   when both sides are ready. Restoring a lost headset or controller starts a fresh countdown.\n"
                 "   Start Live with both gaze signals ready. During Live, eye loss uses head direction and answers continue.\n"
                 "   A gap of 1 s or longer marks the block as degraded. Keep its CSV separate from primary comparisons and do not use its clip.\n"
+                "   Network updates older than 300 ms are flagged. A valid Live pose can be held for up to 500 ms after receipt.\n"
                 "8. Use Details to check status. Withdraw stops the session and preserves existing partial data.\n"
                 "   Wait for the CSV writer to show Closed, then select Open CSV on the Participant PC.\n\n"
                 "Two-PC headset acceptance, fine eye accuracy and final study protocol approval remain pending.\n\n" + guide)
@@ -280,6 +287,8 @@ def main():
         if args.contingency_pilot:
             (output / "LocalParticipantData").mkdir(exist_ok=False)
             guide = (source / "docs/contingency-pilot.md").read_text(encoding="utf-8")
+            template = "session-plan.example.csv"
+            (output / template).write_bytes((source / "docs" / template).read_bytes())
         elif args.participant_recording:
             (output / "LocalParticipantData").mkdir(exist_ok=False)
             guide = (source / "docs/vive-participant-recording.md").read_text(encoding="utf-8")

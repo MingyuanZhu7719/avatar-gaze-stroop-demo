@@ -13,10 +13,10 @@ namespace AvatarStroop.Unity
     {
         public bool Operator, Ended, RoomReady, PeerJoined, ConfirmSent, Connected, CanRetry,
             ViewRunning, HeadReady, Focused, ControllerReady, NeedsEye, Gaze, PeerPose, PeerEye, PeerFormal,
-            CsvClosed, Writing, ViewAttempted, PeerEnded;
+            CsvClosed, Writing, ViewAttempted, CanRetryHeadset, PeerEnded;
         public string Code, RoomInfo, HeadDetail, Controller, EyeInfo, Writer, Output, Notice, StartWait,
             RemotePhase;
-        public int Consent;
+        public int Consent, RemoteCountdown;
         public PilotSession Session;
     }
 
@@ -26,11 +26,12 @@ namespace AvatarStroop.Unity
         Page page;
         Vector2 scroll;
         double copiedUntil;
+        internal bool ExitPending => page == Page.ConfirmExit || page == Page.ConfirmWithdrawal;
 
         internal PilotCommand Draw(PilotRunState state)
         {
             Brand(state.Operator ? "Operator" : "Participant   /   " + state.Session.Configuration.ParticipantId);
-            if (page == Page.ConfirmWithdrawal || page == Page.ConfirmExit) return Confirm(state);
+            if (ExitPending) return Confirm(state);
             if (Button(770, 15, 130, 42, page == Page.Main ? "Details" : "Overview"))
             {
                 page = page == Page.Main ? Page.Details : Page.Main;
@@ -156,25 +157,33 @@ namespace AvatarStroop.Unity
                     "See Details for the last connection and recording status.",
                     s.CsvClosed ? PilotCommand.OpenCsv : PilotCommand.None, "Open CSV");
             }
-            if (s.Operator && s.PeerJoined && !s.Connected && !s.ConfirmSent)
-                return Prompt(key, "Confirm participant", "Check the room code with the researcher at the other computer. Confirm only the intended participant.",
-                    PilotCommand.ConfirmPeer, "Confirm participant");
             if (!s.RoomReady)
-                return Prompt(key, "Connecting to Photon", "The headset can start when this computer is in the room.",
-                    PilotCommand.StartHeadset, "Start headset", false);
+                return Prompt(key, "Connecting to Photon", "Both headsets start automatically after the operator confirms the participant.");
+            if (!s.Connected)
+            {
+                if (!s.Operator)
+                    return Prompt(key, "Waiting for the operator", "Put on the Vive and hold one controller. After confirmation the classroom opens automatically. Make both recording choices in the headset.");
+                if (!s.PeerJoined)
+                    return Prompt(key, "Waiting for participant", "Share the room code. Confirm the participant here after they join, then put on your Vive.");
+                if (!s.ConfirmSent)
+                    return Prompt(key, "Confirm participant", "Verify the room code with the intended participant. Confirm to start both headsets and local operator eye tracking.",
+                        PilotCommand.ConfirmPeer, "Confirm participant");
+                return Prompt(key, "Pairing", "Put on your Vive. The classroom opens as soon as pairing is complete.");
+            }
+            if (s.CanRetryHeadset)
+                return Prompt(key, "Headset did not start", s.HeadDetail, PilotCommand.RetryHeadset, "Retry headset");
             if (!s.ViewRunning)
-                return Prompt(key, "Start the headset", s.ViewAttempted ? s.HeadDetail :
-                    s.Operator ? "Put on the Vive and enter the classroom. You can confirm the participant here when they join." :
-                    "Have the participant put on the Vive and hold one controller. The two recording choices appear in the headset.",
-                    PilotCommand.StartHeadset, "Start headset", s.RoomReady);
+                return Prompt(key, "Opening the classroom", "Put on your Vive and follow the prompts in the headset.");
             if (s.Operator)
             {
                 if (!s.HeadReady || !s.Focused)
                     return Prompt(key, s.HeadReady ? "Return to the classroom" : "Waiting for tracking", s.HeadReady ?
                         "Close the SteamVR dashboard and resume the classroom." : "Put on the Vive and keep it in view of the base stations. See Details for startup messages.");
-                if (!s.Connected)
-                    return Prompt(key, "Waiting for participant", s.PeerJoined ? "Waiting for the other computer to acknowledge pairing." :
-                        "Keep this room open. Ask the other computer to join using the code above.");
+                if (s.RemotePhase == WorldSpaceExperimentView.PilotObserverActivity(nameof(PilotPhase.BlockReady)))
+                    return ReadyPrompt("PARTICIPANT STATUS", s.PeerPose && !s.Gaze ? "Check your eye tracking and look ahead." :
+                        s.PeerPose && !s.PeerEye ? "Waiting for the participant's eye signal." : "Keep your headset on and look ahead.");
+                if (s.RemoteCountdown >= 1 && s.RemoteCountdown <= 5)
+                    return Prompt("PARTICIPANT STATUS", "Starting in " + s.RemoteCountdown + " s", "Keep your headset on and look ahead.");
                 return Prompt("PARTICIPANT STATUS", s.RemotePhase ?? "Waiting for activity",
                     GazeNote(s) ?? (s.PeerPose ? "Live pose sharing is active. Keep the headset on and check the eye signal." :
                     "The classroom shows the participant's avatar only during active Live sharing."));
@@ -199,27 +208,27 @@ namespace AvatarStroop.Unity
             {
                 case PilotPhase.BlockReady:
                     // Keep unrevealed condition names off the participant's run screen.
-                    return Prompt(key, "Ready check", s.StartWait ??
-                        "Checks passed. Confirm the participant is ready for the five-second countdown.",
-                        PilotCommand.BeginBlock, "Begin block", s.StartWait == null);
+                    return ReadyPrompt(key, s.StartWait ?? "Release all buttons and look ahead.");
                 case PilotPhase.Tutorial:
                 case PilotPhase.TutorialFeedback:
                     bool feedback = session.Phase == PilotPhase.TutorialFeedback;
                     return Prompt(key, feedback ? "Tutorial feedback" : "Tutorial",
-                        !s.ControllerReady ? s.Controller : "Practice is unlimited. The participant can choose the exam after an answer. Use the controls below only on request.",
-                        PilotCommand.RequestExam, "Request exam", true, feedback ? "Continue tutorial" : null);
+                        !s.ControllerReady ? s.Controller : feedback ?
+                        "Use the trackpad to choose more practice or the exam. Pull the trigger to confirm." :
+                        "Practice is unlimited. The participant can choose the exam in the headset after an answer.");
                 case PilotPhase.ExamReady:
-                    return Prompt(key, "Practice exam", "10 questions. At least 8 correct answers are required. The participant can start in the headset.",
-                        PilotCommand.BeginExam, "Start exam");
+                    return Prompt(key, "Practice exam", !s.ControllerReady ? s.Controller :
+                        "10 questions. At least 8 correct answers are required. Pull the trigger to start.");
                 case PilotPhase.Exam:
                     return Prompt(key, "Exam in progress", s.ControllerReady ?
                         "The participant answers in the headset. Results appear after all 10 questions." : s.Controller);
                 case PilotPhase.ExamResult:
-                    return Prompt(key, "Score   " + session.ExamCorrect + " / 10", session.ExamPassed ?
-                        "Passed. Continue to check the first block." : "Return to the tutorial before trying again. Retakes are unlimited.",
-                        PilotCommand.Continue, session.ExamPassed ? "Continue" : "Back to tutorial");
+                    return Prompt(key, "Score   " + session.ExamCorrect + " / 10", !s.ControllerReady ? s.Controller : session.ExamPassed ?
+                        "Passed. Pull the trigger to continue to the first readiness check." :
+                        "Pull the trigger to return to the tutorial. Retakes are unlimited.");
                 case PilotPhase.Countdown:
-                    return Prompt(key, "Starting in " + Math.Ceiling(session.CountdownRemaining) + " s", "The countdown is running in the headset.");
+                    return Prompt(key, "Starting in " + Math.Max(1, Math.Ceiling(session.CountdownRemaining)) + " s",
+                        session.EyeRecordingRequested ? "Keep the buttons released and look ahead." : "The practice exam countdown is running in the headset.");
                 case PilotPhase.Formal:
                     return Prompt(key, "Block in progress", s.ControllerReady ? GazeNote(s) ?? "Time remaining" : s.Controller,
                         timer: session.BlockRemaining, total: session.Configuration.BlockSeconds);
@@ -231,22 +240,28 @@ namespace AvatarStroop.Unity
                 case PilotPhase.Rest:
                     if (session.RestRemaining > 0)
                         return Prompt(key, "Rest break", "Minimum rest remaining", timer: session.RestRemaining, total: session.Configuration.MinimumRestSeconds);
-                    return Prompt(key, "Rest complete", "Continue when the participant is ready.", PilotCommand.Continue, "Continue");
+                    return Prompt(key, "Rest complete", !s.ControllerReady ? s.Controller : "Pull the trigger when ready to continue.");
                 case PilotPhase.TaskComplete:
-                    return Prompt(key, "Task complete", "The next task begins with its own tutorial.", PilotCommand.Continue, "Next tutorial");
+                    return Prompt(key, "Task complete", !s.ControllerReady ? s.Controller : "Pull the trigger to begin the next tutorial.");
                 default: return Prompt(key, "Please wait", "Checking the next step.");
             }
         }
 
+        static PilotCommand ReadyPrompt(string key, string reason)
+        {
+            Prompt(key, "Ready check", reason);
+            Text(72, 455, 541, 80, "The 5-second countdown starts automatically when both sides are ready.", 18, Blue, true);
+            return PilotCommand.None;
+        }
+
         static PilotCommand Prompt(string key, string title, string message, PilotCommand command = PilotCommand.None,
-            string label = null, bool enabled = true, string secondary = null, double timer = -1, double total = 1)
+            string label = null, double timer = -1, double total = 1)
         {
             Text(72, 262, 543, 36, key, 16, Blue, true);
             Text(71, 309, 548, 50, title, 30, Ink, true);
             if (message != null && message.Length > 155) message = message.Substring(0, 132) + "...  See Details.";
-            Text(72, 361, 541, 91, message, 18, enabled ? Muted : Warn);
-            if (command != PilotCommand.None && Button(72, 473, 266, 56, label, Blue, enabled, size: 18)) return command;
-            if (secondary != null && Button(352, 473, 264, 56, secondary)) return PilotCommand.Continue;
+            Text(72, 361, 541, 91, message, 18, Muted);
+            if (command != PilotCommand.None && Button(72, 473, 266, 56, label, Blue, size: 18)) return command;
             if (timer >= 0)
             {
                 var t = TimeSpan.FromSeconds(Math.Ceiling(timer));
@@ -303,8 +318,7 @@ namespace AvatarStroop.Unity
             scroll = GUI.BeginScrollView(new Rect(69, 192, 903, 341), scroll, new Rect(0, 0, 864, h));
             Text(0, 0, 858, h, info, 18, Ink, false, TextAnchor.UpperLeft);
             GUI.EndScrollView();
-            if (Button(42, 592, 156, 52, "Overview")) page = Page.Main;
-            if (s.Output != null && Button(222, 592, 208, 52, "Copy CSV path"))
+            if (s.Output != null && Button(42, 592, 208, 52, "Copy CSV path"))
                 GUIUtility.systemCopyBuffer = s.Output;
             if (s.CsvClosed && Button(800, 592, 198, 52, "Open CSV", Blue)) return PilotCommand.OpenCsv;
             return PilotCommand.None;

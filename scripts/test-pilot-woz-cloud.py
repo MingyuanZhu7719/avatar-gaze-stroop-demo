@@ -1,9 +1,9 @@
 #!/usr/bin/env python3
-"""Opt-in 20-second synthetic PilotWozLink cloud check in an isolated Unity project.
+"""Opt-in 20- or 120-second synthetic PilotWozLink cloud check in an isolated Unity project.
 
 Uses the installed pinned Photon SDK and a private local configuration. No
 headset, eye provider, participant data or recorded trajectories are used.
-The 300 ms check is local receipt age, not end-to-end capture latency.
+The 500 ms limit measures local time since pose receipt. RTT is reported separately.
 Never called by default CI. Requires internet and two free Photon peer slots.
 """
 import argparse
@@ -28,6 +28,7 @@ def main():
     parser.add_argument('--editor', type=Path, required=True)
     parser.add_argument('--project', type=Path, required=True)
     parser.add_argument('--photon-config', type=Path, required=True)
+    parser.add_argument('--live-seconds', type=int, choices=(20, 120), default=20)
     args = parser.parse_args()
     sdk = helper('photon_sdk', ROOT / 'scripts/photon-sdk.py')
     sdk.verify(ROOT)
@@ -50,7 +51,8 @@ def main():
     (project / 'Packages/manifest.json').write_text('{"dependencies":{}}\n', encoding='utf-8')
     (project / 'ProjectSettings').mkdir()
     (project / 'ProjectSettings/ProjectVersion.txt').write_text('m_EditorVersion: ' + prepare.EDITOR_VERSION + '\n', encoding='utf-8')
-    env = dict(os.environ, STROOP_PHOTON_CONFIG=str(args.photon_config.resolve()))
+    env = dict(os.environ, STROOP_PHOTON_CONFIG=str(args.photon_config.resolve()),
+               STROOP_PILOT_LIVE_SECONDS=str(args.live_seconds))
     log = project / 'pilot-cloud.log'
     command = [str(args.editor.resolve()), '-batchmode', '-nographics', '-projectPath', str(project),
                '-executeMethod', 'AvatarStroop.Tests.PilotWozCloudProbe.Run', '-logFile', str(log)]

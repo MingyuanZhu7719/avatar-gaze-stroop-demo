@@ -46,6 +46,8 @@ namespace AvatarStroop.Runtime
             writer=new Thread(WriteLoop){IsBackground=true,Name="Pilot session CSV writer"};writer.Start();
             RecordObservation(0,"manifest",new Dictionary<string,string>{{"schema",Schema},{"participant_id",participant},{"session_id",session},
                 {"created_utc",DateTime.UtcNow.ToString("o",CultureInfo.InvariantCulture)},{"clock_basis","process_monotonic_seconds"},
+                {"pose_warning_seconds",PilotWozLink.WarningPoseAgeSeconds.ToString(CultureInfo.InvariantCulture)},
+                {"pose_expiry_seconds",PilotWozLink.MaximumPoseAgeSeconds.ToString(CultureInfo.InvariantCulture)},
                 {"eye_policy","formal_only_no_training"},{"eye_accuracy","NOT_VALIDATED"},{"storage_scope","local_pilot_no_upload"}});
         }
         static void ValidateIdentity(string value,string name)

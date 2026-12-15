@@ -37,13 +37,16 @@ namespace AvatarStroop.Unity
             s.Connected = pilotLink?.Connected == true;
             s.RoomInfo = room?.Status ?? "Disconnected";
             if (pilotLink != null && (s.Connected || s.Ended))
-                s.RoomInfo += "\nNetwork     Superseded updates: " + pilotLink.Superseded +
-                    "   /   Longest local service gap: " + Math.Round(pilotLink.LongestServiceGap * 1000) + " ms";
+                s.RoomInfo += "\n" + pilotLink.NetworkSummary +
+                    "\nSuperseded updates " + pilotLink.Superseded +
+                    "   /   Longest local service gap " + Math.Round(pilotLink.LongestServiceGap * 1000) + " ms";
             s.CanRetry = CanReturnToPilotSetup;
+            s.CanRetryHeadset = s.ViewAttempted && !pilotHeadsetRetry && CanStartPilotHeadset;
             s.ViewRunning = rig.ViewRunning;
             s.HeadReady = rig.HeadReady;
             s.Focused = s.HeadReady && rig.XrFocused;
-            s.HeadDetail = !s.ViewAttempted ? "Not started" : room == null ? rig.PilotViewFailure : rig.Status + (s.ViewRunning && !s.HeadReady ? " " + rig.CurrentHeadDiagnostic : "");
+            s.HeadDetail = !s.ViewAttempted ? "Not started" : !s.ViewRunning ? rig.PilotViewFailure :
+                rig.Status + (!s.HeadReady ? " " + rig.CurrentHeadDiagnostic : "");
             s.ControllerReady = PilotControllerReady;
             s.Controller = PilotControllerStatus;
             s.NeedsEye = PilotNeedsEye;
@@ -56,12 +59,13 @@ namespace AvatarStroop.Unity
             s.PeerEye = s.PeerPose && peer != null && peer.EyeValid;
             s.PeerFormal = s.PeerPose && peer?.Phase == nameof(PilotPhase.Formal);
             s.RemotePhase = peer == null ? null : WorldSpaceExperimentView.PilotObserverActivity(peer.Phase);
+            s.RemoteCountdown = peer == null ? 0 : peer.CountdownSeconds;
             s.Writer = pilotRecorder?.Status ?? "Not started";
             s.Output = pilotRecorder?.FilePath;
             s.Writing = pilotClosingClips.Count > 0 || (pilotRecorder != null && !pilotRecorder.WorkerExited);
             s.CsvClosed = pilotRecorder != null && pilotRecorder.Completed && pilotRecorder.Failure == null;
             s.Notice = pilotRecorder?.Failure ?? pilotNotice ?? (room == null ? rig.PilotViewFailure : null);
-            s.StartWait = pilotSession?.Phase == PilotPhase.BlockReady ? PilotBlockWaitReason : null;
+            s.StartWait = pilotSession?.Phase == PilotPhase.BlockReady ? pilotAdmission.WaitReason : null;
             return s;
         }
 
@@ -78,7 +82,8 @@ namespace AvatarStroop.Unity
             pilotClips = null;
             pilotClosed = false;
             pilotScreen.ConfirmSent = false;
-            pilotSetup.Navigate(PilotOperator ? PilotSetupPanel.Page.Role : PilotSetupPanel.Page.Review);
+            if (!PilotOperator) pilotSetup.Draft.RoomCode = "";
+            pilotSetup.Navigate(PilotOperator ? PilotSetupPanel.Page.Role : PilotSetupPanel.Page.Session);
             PilotOperator = false;
             EnterPilot();
         }
@@ -97,24 +102,15 @@ namespace AvatarStroop.Unity
                             ViveStudyEyeDiagnosticsController.SceneName : ViveGazeValidationController.SceneName);
                     break;
                 case PilotCommand.Exit: rig.PilotQuit(); break;
-                case PilotCommand.StartHeadset:
-                    if (!pilotClosed && !rig.ViewRunning && pilotLink.Room.RoomReady)
-                    {
-                        pilotScreen.ViewAttempted = true;
-                        rig.PilotStartView();
-                    }
+                case PilotCommand.RetryHeadset:
+                    if (pilotScreen.ViewAttempted && CanStartPilotHeadset) pilotHeadsetRetry = true;
                     break;
                 case PilotCommand.ConfirmPeer:
+                    if (!PilotOperator || pilotClosed || pilotScreen.ConfirmSent || pilotRun.ExitPending ||
+                        pilotLink?.Room.PeerConnected != true || pilotLink.Connected) break;
                     pilotLink.Room.ConfirmPeer();
                     pilotScreen.ConfirmSent = true;
                     break;
-                case PilotCommand.BeginBlock:
-                    RequestPilotBlockStart();
-                    pilotNotice = null;
-                    break;
-                case PilotCommand.RequestExam: pilotSession.RequestExam(); break;
-                case PilotCommand.BeginExam: pilotSession.BeginExam(); break;
-                case PilotCommand.Continue: pilotSession.Continue(); break;
                 case PilotCommand.Withdraw: WithdrawPilot(); break;
                 case PilotCommand.OpenCsv: PilotDesktopFiles.OpenCsv(pilotRecorder); break;
                 default: throw new ArgumentOutOfRangeException(nameof(command));

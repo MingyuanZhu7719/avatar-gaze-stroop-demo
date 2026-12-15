@@ -27,7 +27,7 @@ namespace AvatarStroop.Runtime
             internal readonly List<double> RoundTrips=new List<double>();
             internal string LastEcho,Clip="";
             internal bool Unordered;
-            internal int Held,PoseRows;
+            internal int Held,PoseRows,WarningKnown,WarningRows;
             internal double? MedianLinkSeconds()
             {
                 if(RoundTrips.Count==0)return null;
@@ -59,6 +59,8 @@ namespace AvatarStroop.Runtime
             {
                 b.PoseRows++;
                 if(Boolean(Get(f,"held_over_150ms"))==true)b.Held++;
+                bool? warning=Boolean(Get(f,"held_over_300ms"));
+                if(warning.HasValue){b.WarningKnown++;if(warning.Value)b.WarningRows++;}
                 string seq=Get(f,"echo_sequence");
                 double? seconds=Number(Get(f,"application_round_trip_seconds"));
                 if(seq!=""&&seq!=b.LastEcho&&seconds>=0&&Get(f,"source_phase")=="Formal")
@@ -175,7 +177,7 @@ namespace AvatarStroop.Runtime
                 "avatar_valid_s","avatar_toward_fraction","avatar_toward_entries","head_deg_per_s","eye_world_deg_per_s",
                 "participant_valid_s","participant_face_fraction","joint_valid_s","mutual_proxy_s","avatar_head_fallback_s",
                 "initiations","eligible","responses","response_fraction","shift_eligible","shift_responses","shift_fraction",
-                "echo_count","application_round_trip_median_seconds","live_pose_rows","held_over_150ms_rows","cone_degrees");
+                "echo_count","application_round_trip_median_seconds","live_pose_rows","held_over_150ms_rows","cone_degrees","held_over_300ms_rows");
             var responses=new StudyAnalysisFiles.Table("participant_id","session_id","task","condition","block_index",
                 "block_attempt","purpose","live_degraded","clip_id","initiation_seconds","shift_seconds","window_status","latency_seconds");
             foreach(var a in analyses)foreach(var audit in a.Audit)
@@ -193,7 +195,8 @@ namespace AvatarStroop.Runtime
                     s.Avatar>0?(int?)s.Entries:null,Ratio(s.HeadDegrees,s.Avatar),Ratio(s.EyeDegrees,s.Avatar),
                     s.Participant,noAvatar?null:Ratio(s.Face,s.Participant),s.Joint,s.Joint>0?(double?)s.Mutual:null,s.Fallback,
                     s.Looks,s.Eligible,s.Replies,Ratio(s.Replies,s.Eligible),s.ShiftEligible,s.ShiftReplies,Ratio(s.ShiftReplies,s.ShiftEligible),
-                    b.RoundTrips.Count,b.MedianLinkSeconds(),b.PoseRows,b.Held,ConeDegrees);
+                    b.RoundTrips.Count,b.MedianLinkSeconds(),b.PoseRows,b.Held,ConeDegrees,
+                    b.PoseRows>0&&b.WarningKnown==b.PoseRows?(int?)b.WarningRows:null);
             }
             distribution.Save(output,"gaze_distribution.csv");responses.Save(output,"gaze_responses.csv");
         }

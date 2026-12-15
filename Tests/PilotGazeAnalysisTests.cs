@@ -64,7 +64,10 @@ namespace AvatarStroop.Tests
                     {"echo_sequence","22"},{"application_round_trip_seconds","0.25"}
                 };
                 a.Gaze.Accept("gaze_aoi",0,f);a.Gaze.Accept("gaze_aoi",.05,f);
-                a.Gaze.Accept("live_pose",.05,f);a.Gaze.Accept("live_pose",.07,f);
+                f["held_over_150ms"]="True";f["held_over_300ms"]="False";
+                a.Gaze.Accept("live_pose",.05,f);
+                f["held_over_300ms"]="True";
+                a.Gaze.Accept("live_pose",.07,f);
                 f["avatar_gaze_mode"]="head_forward";
                 a.Gaze.Accept("gaze_aoi",.1,f);a.Gaze.Accept("gaze_aoi",.15,f);
                 var temp=System.IO.Path.Combine(System.IO.Path.GetTempPath(),"gaze-export-"+System.Guid.NewGuid().ToString("N"));
@@ -78,6 +81,15 @@ namespace AvatarStroop.Tests
                     Check.Equal("1",cell("echo_count"));Check.Equal("0.25",cell("application_round_trip_median_seconds"));
                     Check.Equal("0.05",cell("avatar_valid_s"));Check.Equal("1",cell("avatar_toward_fraction"));
                     Check.Equal("",cell("response_fraction"));Check.Equal("2",cell("live_pose_rows"));
+                    Check.Equal("2",cell("held_over_150ms_rows"));Check.Equal("1",cell("held_over_300ms_rows"));
+                    // Older recordings without the new flag must not imply zero warnings.
+                    f.Remove("held_over_300ms");
+                    a.Gaze.Accept("live_pose",.16,f);
+                    string legacy=System.IO.Path.Combine(temp,"partial-flags");
+                    System.IO.Directory.CreateDirectory(legacy);
+                    PilotGazeAnalysis.Write(new[]{a},legacy,System.Threading.CancellationToken.None);
+                    row=System.IO.File.ReadAllLines(System.IO.Path.Combine(legacy,"gaze_distribution.csv"))[1].Split(',');
+                    Check.Equal("",cell("held_over_300ms_rows"));
                 }
                 finally{System.IO.Directory.Delete(temp,true);}
             });

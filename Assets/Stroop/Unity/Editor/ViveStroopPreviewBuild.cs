@@ -345,7 +345,7 @@ namespace AvatarStroop.Unity.Editor
             ViveStudyEyeDiagnosticsSceneBuild.Validate();
             var scene=EditorSceneManager.OpenScene(ScenePath,OpenSceneMode.Single);Validate(scene);
             PlayerSettings.productName=pilot?"Vive-Study - Contingency Pilot":participant?"Avatar Stroop - Participant Study":woz?"Avatar Stroop - LEGACY WOZ PARTICIPANT-LOCAL RECORDING TEST":legacy?"Avatar Stroop - LEGACY + NAMED LOCAL RECORDING TEST":controlled?"Avatar Stroop - CONTROLLED LOCAL RECORDING TEST":"Avatar Stroop - VIVE CLASSROOM VIEW ONLY";
-            if(pilot)PlayerSettings.bundleVersion="3.2.1";
+            if(pilot)PlayerSettings.bundleVersion="3.4.1";
             else if(participant)PlayerSettings.bundleVersion=SessionConfiguration.ParticipantBuildVersion;
             else if(woz)PlayerSettings.bundleVersion="2026.11.26.5";
             string executable=Path.Combine(output,"UnityPlayer/AvatarStroopViveEyePlayer.exe");Directory.CreateDirectory(Path.GetDirectoryName(executable));

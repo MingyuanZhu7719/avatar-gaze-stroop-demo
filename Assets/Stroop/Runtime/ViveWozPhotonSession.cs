@@ -19,7 +19,7 @@ namespace AvatarStroop.Runtime
         readonly MonotonicClock clock;
         readonly bool participant;
         readonly bool pilot;
-        const string PilotVersion="avatar-contingency-pilot-2";
+        const string PilotVersion="avatar-contingency-pilot-4";
         readonly RealtimeClient client;
         readonly Callbacks callbacks;
         readonly string nonce=Guid.NewGuid().ToString("N");
@@ -51,6 +51,8 @@ namespace AvatarStroop.Runtime
         public double ControlProofBudgetSeconds {get{return ViveWozTimingPolicy.Photon.ControlProofLease;}}
         public int PeerActorNumber {get{return peerActor;}}
         public long RoundTripMilliseconds {get{return client.RealtimePeer.Stats.RoundtripTime;}}
+        internal string PilotTransport => !RoomReady ? null :
+            client.RealtimePeer.UsedProtocol==ConnectionProtocol.WebSocketSecure ? "WSS" : client.RealtimePeer.UsedProtocol.ToString();
 
         public static ViveWozPhotonSession CreateOperator(string appId,string region,MonotonicClock clock)
         {return new ViveWozPhotonSession(appId,region,clock,false,NewRoomCode());}
@@ -165,7 +167,19 @@ namespace AvatarStroop.Runtime
         // Pilot peers have their own room application version and bounded packet codec.
         // No legacy task offer/answer content is transmitted on this channel.
         internal bool SendPilot(byte[] bytes)
-        {Owner();return pilot&&Complete&&bytes!=null&&bytes.Length>0&&bytes.Length<=PilotWozLink.MaximumPacketBytes&&Send(Datagram,(byte[])bytes.Clone());}
+        {
+            Owner();
+            if(!pilot||!Complete||bytes==null||bytes.Length==0||bytes.Length>PilotWozLink.MaximumPacketBytes)return false;
+            try
+            {
+                if(!Send(Datagram,(byte[])bytes.Clone())){Fail("pilot_send_unavailable",false);return false;}
+                // OpRaiseEvent only queues the snapshot. Submit it this frame.
+                // The SDK return value means "more queued", not delivery success.
+                Flush();
+                return !Terminal;
+            }
+            catch(Exception){Fail("pilot_send_failed",false);return false;}
+        }
         internal PilotPeerFrame ReceivePilot()
         {Owner();return pilot&&Complete?pilotInbox.Take():null;}
         void Event(EventData value)
@@ -248,11 +262,15 @@ namespace AvatarStroop.Runtime
             public void Dispose(){if(closed)return;owner.Owner();closed=true;owner.channelClosed=true;owner.inbox.Clear();owner.Flush();}
         }
         void Flush(){if(client!=null&&!disposed)client.RealtimePeer.SendOutgoingCommands();}
-        void Fail(string reason)
+        void Fail(string reason,bool flush=true)
         {
             if(terminal||disposed)return;terminal=true;FailureReason=reason;Status="Photon connection stopped: "+reason;
             offer=null;offerHash=null;claimedHash=null;inbox.Clear();pilotInbox?.Clear();
-            if(client!=null)try{Flush();client.Disconnect();}catch{}
+            if(client!=null)
+            {
+                if(flush)try{Flush();}catch{}
+                try{client.Disconnect();}catch{}
+            }
         }
         public void Dispose()
         {Owner();if(disposed)return;Fail("closed_locally");disposed=true;client.RemoveCallbackTarget(callbacks);client.Disconnect();}

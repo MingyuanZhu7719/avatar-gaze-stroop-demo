@@ -18,3 +18,7 @@ obj/
 Assets/Photon/
 Assets/Photon.meta
 photon-woz.local.json
+
+# Local study assignments and recorded motion
+session-plan.csv
+*.yoked.csv

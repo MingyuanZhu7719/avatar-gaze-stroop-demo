@@ -11,7 +11,7 @@ namespace AvatarStroop.Unity
         readonly PilotBlockAdmission pilotAdmission = new PilotBlockAdmission();
         ViveStroopDeviceFrame pilotController;
         double pilotInputSampleTime;
-        string pilotLastStartRejection;
+        bool pilotHeadsetRetry;
 
         // These are snapshots of the input adapter's single read for this frame.
         // Re-reading from OnGUI would consume trigger edges.
@@ -26,7 +26,7 @@ namespace AvatarStroop.Unity
             get
             {
                 if (pilotClosed) return "Session ended.";
-                if (rig == null || !rig.ViewRunning) return "Start the headset view.";
+                if (rig == null || !rig.ViewRunning) return "Waiting for the headset.";
                 if (!rig.HeadReady) return "Put on the headset and restore tracking.";
                 if (!rig.XrFocused) return "Close the SteamVR menu and return to the classroom.";
                 if (pilotInputFrame != Time.frameCount || pilotController == null)
@@ -38,31 +38,31 @@ namespace AvatarStroop.Unity
             }
         }
 
-        string PilotBlockWaitReason
-        {
-            get
-            {
-                if (pilotClosed || !pilotPrepared || PilotOperator) return "No participant block is ready.";
-                return pilotAdmission.WaitReason(pilotSession, Time.frameCount, sharedClock.Now);
-            }
-        }
-
-        void RequestPilotBlockStart()
-        {
-            string reason = PilotBlockWaitReason;
-            if (reason != null) throw new InvalidOperationException(reason);
-            pilotAdmission.Request(pilotSession, Time.frameCount, sharedClock.Now);
-            if (pilotNotice == pilotLastStartRejection) pilotNotice = null;
-            pilotLastStartRejection = null;
-        }
-
         string PilotInputWait(bool ready)
         {
+            if (pilotRun.ExitPending) return "Resolve the exit or withdrawal prompt to continue.";
             if (!ready || !PilotControllerReady) return PilotControllerStatus;
             if (pilotController.TriggerHeld) return "Release the trigger.";
             if (pilotController.MenuHeld) return "Release the Menu button.";
             if (pilotController.Trackpad.Pressed) return "Release the trackpad.";
             return null;
+        }
+
+        // Connected means the explicit operator confirmation and the peer
+        // handshake succeeded. Never start XR from a repaint or a room join.
+        bool CanStartPilotHeadset => pilotPrepared && !pilotClosed && !pilotRun.ExitPending &&
+            pilotLink?.Connected == true && !rig.PilotQuitting && !rig.ViewRunning &&
+            pilotConsent == 0 && pilotRecorder == null;
+
+        void StartPairedPilotHeadset()
+        {
+            if ((pilotScreen.ViewAttempted && !pilotHeadsetRetry) || !CanStartPilotHeadset) return;
+            bool initial = !pilotScreen.ViewAttempted;
+            pilotScreen.ViewAttempted = true;
+            pilotHeadsetRetry = false;
+            if (initial && !PilotOperator) pilotSetup.RememberSettings();
+            // BeginView can synchronously close the pilot on an XR failure.
+            rig.PilotStartView();
         }
 
         // The Photon pump and writer completions also run before XR starts.
@@ -79,7 +79,11 @@ namespace AvatarStroop.Unity
                     FailPilot("Photon connection ended: " + (pilotLink.Failure ?? "closed"));
                 else if (pilotRecorder != null && pilotRecorder.Failure != null)
                     FailPilot("CSV writer failed: " + pilotRecorder.Failure);
-                else DrainPilotEvents();
+                else
+                {
+                    DrainPilotEvents();
+                    StartPairedPilotHeadset();
+                }
             }
             catch (Exception e) { FailPilot("Service: " + e.Message); }
         }
@@ -96,7 +100,7 @@ namespace AvatarStroop.Unity
                 pilotPoll = rig.PilotEyePoll;
                 ReadPilotGaze();
                 if (PilotOperator) PollPilotOperator(ready);
-                else if (pilotConsent < 2) PollPilotRecordingChoice(ready);
+                else if (pilotConsent < 2) PollPilotRecordingChoice(ready && !pilotRun.ExitPending);
                 else PollPilotParticipant(ready);
             }
             catch (Exception e) { FailPilot("Pilot frame: " + e.Message); }
@@ -104,23 +108,18 @@ namespace AvatarStroop.Unity
 
         void PollPilotParticipant(bool ready)
         {
-            // A desktop action may have changed the panel since the last XR frame.
+            // Reset input gates before reading an answer on a new panel.
             ResetPilotInputOnTransition();
             var inputPhase = pilotSession.Phase;
             ObservePilotTracking(ready);
-            var peer = ExchangePilotPose(ready);
-            // SetLiveEyeAvailability also ticks the protocol clock and may advance the phase.
-            string eyeReason = peer == null ? "operator_pose_unavailable" :
-                !pilotEyeValid ? (peer.EyeValid ? "participant_eye_unavailable" : "both_eyes_unavailable") :
-                !peer.EyeValid ? "operator_eye_unavailable" : null;
-            pilotSession.SetLiveEyeAvailability(eyeReason == null, eyeReason);
+            SendPilotParticipantState(ready);
+            double admissionTime = sharedClock.Now;
+            var peer = pilotAdmission.Advance(pilotSession, admissionTime, PilotInputWait(ready),
+                pilotLink.Connected, pilotEyeValid, pilotLink.Latest);
             if (pilotSession.Phase == PilotPhase.Formal && pilotSession.Condition == PilotCondition.Live && peer == null)
-                pilotSession.InterruptBlock("operator_pose_expired_300ms");
+                pilotSession.InterruptBlock("operator_pose_expired_500ms");
 
-            string rejection = pilotAdmission.Observe(pilotSession, Time.frameCount, sharedClock.Now,
-                PilotInputWait(ready), pilotLink.Connected, pilotEyeValid, peer);
-            if (rejection != null) pilotNotice = pilotLastStartRejection = rejection;
-            UpdatePilotSource(peer);
+            UpdatePilotSource(peer, admissionTime);
             UpdatePilotCapture();
 
             // A press sampled on an old panel cannot acknowledge the next one.
@@ -140,9 +139,8 @@ namespace AvatarStroop.Unity
                 return;
             }
             if (pilotTrackingLost < 0) pilotTrackingLost = sharedClock.Now;
-            bool active = pilotSession.Phase == PilotPhase.Formal ||
-                (pilotSession.Phase == PilotPhase.Countdown && pilotSession.EyeRecordingRequested);
-            if (active && sharedClock.Now - pilotTrackingLost >= .3)
+            // Pre-start loss returns to readiness without consuming an attempt.
+            if (pilotSession.Phase == PilotPhase.Formal && sharedClock.Now - pilotTrackingLost >= .3)
                 pilotSession.InterruptBlock("headset_or_focus_unavailable");
         }
     }

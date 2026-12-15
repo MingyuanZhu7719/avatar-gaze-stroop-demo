@@ -1,0 +1,3 @@
+participant_id,slot,observer_id,mode,block_seconds,InkColour,WordMeaning,SameDirection,OppositeDirection,VisualSearch
+P001,0,R01,SourceLibrary,120,Live,,,,
+P002,1,R01,Study,120,Clips/ink-source.yoked.csv,,,,

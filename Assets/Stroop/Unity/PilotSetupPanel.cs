@@ -1,6 +1,7 @@
 #if STROOP_XR_PREVIEW
 using System;
 using System.Globalization;
+using System.IO;
 using AvatarStroop.Core;
 using AvatarStroop.Runtime;
 using UnityEngine;
@@ -10,15 +11,15 @@ namespace AvatarStroop.Unity
 {
     internal enum PilotCommand
     {
-        None, Create, Join, Diagnostics, Validation, Exit, StartHeadset, ConfirmPeer, BeginBlock,
-        Continue, RequestExam, BeginExam, Withdraw, OpenCsv, RetryRoom
+        None, Create, Join, Diagnostics, Validation, Exit, RetryHeadset, ConfirmPeer,
+        Withdraw, OpenCsv, RetryRoom
     }
 
     // No XR, Photon or recorder access here. Navigating the wizard can only
     // edit the draft. A single explicit command crosses into the bootstrap.
     internal sealed class PilotSetupPanel
     {
-        internal enum Page { Role, Tools, Session, Tasks, Clips, Review }
+        internal enum Page { Role, Tools, Session, Tasks, Clips }
         internal Page Current { get; private set; }
         // Never silently assign P001 or reuse the first counterbalancing slot.
         internal readonly PilotStudySetup Draft = new PilotStudySetup { ParticipantId = "", EnrollmentSlot = "" };
@@ -26,8 +27,6 @@ namespace AvatarStroop.Unity
             "Match the ink, ignore the word", "Read the word, ignore the ink",
             "Press in the arrow direction", "Press opposite to the arrow", "Point at the matching backpack"
         };
-        static readonly string[] steps = { "Session", "Tasks", "Clips", "Review" };
-        static readonly string[] librarySteps = { "Session", "Tasks", "Review" };
         PilotConfiguration preview;
         string error;
         Page beforeTools;
@@ -36,7 +35,12 @@ namespace AvatarStroop.Unity
 
         internal void Navigate(Page page)
         {
-            if ((page == Page.Review || page == Page.Clips) && !Draft.TryPreview(out preview, out error)) return;
+            if (page == Page.Session)
+            {
+                LoadStation();
+                focusId = Current == Page.Role && String.IsNullOrEmpty(Draft.ParticipantId);
+            }
+            if (page == Page.Clips && !Draft.TryPreview(out preview, out error)) return;
             if (page == Page.Tools) beforeTools = Current;
             Current = page;
             error = null;
@@ -52,24 +56,23 @@ namespace AvatarStroop.Unity
             if (Current == Page.Role) return Roles();
             if (Current == Page.Tools) return Tools();
 
-            Steps();
-            Panel(42, 164, 956, 402);
-            switch (Current)
+            if (Current == Page.Session) return Session();
+            Configure();
+            if (Current == Page.Session) return PilotCommand.None;
+            if (Current == Page.Tasks)
             {
-                case Page.Session:
-                    Identity();
-                    return Footer(Page.Role, "Choose tasks", Draft.IdentityIssue(), Page.Tasks);
-                case Page.Tasks:
-                    Tasks();
-                    return Footer(Page.Session, Draft.SourceLibraryOnly ? "Review session" : "Assign clips",
-                        Draft.TasksIssue(), Draft.SourceLibraryOnly ? Page.Review : Page.Clips);
-                case Page.Clips:
-                    Clips();
-                    return Footer(Page.Tasks, "Review session", Draft.ClipsIssue(), Page.Review);
-                default:
-                    Review();
-                    return Footer(Draft.SourceLibraryOnly ? Page.Tasks : Page.Clips, "Join room", Draft.RoomIssue(), null);
+                Tasks();
+                Text(44, 580, 690, 78, Draft.TasksIssue() ??
+                    "This PC remembers the observer and task settings after pairing. IDs, slots, rooms and clips stay out of saved settings.", 16, Muted);
+                if (Button(789, 595, 209, 52, "Done", Blue, Draft.TasksIssue() == null)) Navigate(Page.Session);
             }
+            else
+            {
+                Clips();
+                Text(44, 580, 690, 78, error ?? Draft.ClipsIssue() ?? "The assigned files are validated when you join.", 16, error == null ? Muted : Red);
+                if (Button(789, 595, 209, 52, "Done", Blue)) Navigate(Page.Session);
+            }
+            return PilotCommand.None;
         }
 
         PilotCommand Roles()
@@ -79,7 +82,7 @@ namespace AvatarStroop.Unity
             bool create = RoleCard(42, true);
             bool join = RoleCard(532, false);
             if (error == null)
-                Text(43, 606, 950, 42, "Headset and recording stay off until you start them.", 16, Muted);
+                Text(43, 606, 950, 42, "Headsets start after pairing. Recording choices stay in the participant headset.", 16, Muted);
             else Text(43, 592, 950, 74, error, 16, Red, true);
             if (join) Navigate(Page.Session);
             return create ? PilotCommand.Create : PilotCommand.None;
@@ -100,7 +103,7 @@ namespace AvatarStroop.Unity
             if (op) Monitor(x + 233, 302); else Headset(x + 233, 302);
             Text(x + 27, 373, 400, 44, op ? "Operator" : "Participant", 29, Ink, true);
             Text(x + 28, 418, 406, 57, op ? "Host the room and observe the participant during Live blocks." :
-                "Choose tasks, check the assigned order and join the operator's room.", 18, Muted);
+                "Enter the room code and check the assigned tasks.", 18, Muted);
             string label = op ? "Create room" : "Set up session";
             Box(x + 26, 498, 414, 56, hover ? Color.Lerp(accent, Ink, .16f) : accent, 10);
             Center(x + 26, 498, 414, 56, label, 19, White);
@@ -153,71 +156,213 @@ namespace AvatarStroop.Unity
             return PilotCommand.None;
         }
 
-        void Steps()
+        // Only researcher preferences cross sessions. The room, participant,
+        // slot, replay files and both choices must always come from this session.
+        [Serializable]
+        sealed class Preferences
         {
-            string[] names = Draft.SourceLibraryOnly ? librarySteps : steps;
-            int current = Current == Page.Review ? names.Length - 1 : (int)Current - (int)Page.Session;
-            float spacing = 815f / (names.Length - 1);
-            for (int i = 0; i < names.Length; i++)
+            public string observer, seconds;
+            public bool[] tasks;
+            public bool library, hints, pad, retest;
+
+            internal static Preferences From(PilotStudySetup d) => new Preferences {
+                observer=d.ObserverId.Trim(), seconds=d.BlockSeconds, tasks=(bool[])d.Tasks.Clone(),
+                library=d.SourceLibraryOnly, hints=d.ShowHints, pad=d.ShowPadColours, retest=d.AllowReplacement
+            };
+
+            internal void Apply(PilotStudySetup d)
             {
-                float x = 49 + spacing * i;
-                if (i > 0) Box(x - spacing + 143, 117, spacing - 156, 2, i <= current ? Blue : Line);
-                Box(x, 100, 36, 36, i < current ? Mint : i == current ? Blue : Rgb(0xDFE6EF), 18);
-                if (i < current) Check(x + 12, 118, Green);
-                else Center(x, 100, 36, 36, (i + 1).ToString(), 17, i == current ? White : Muted);
-                Text(x + 47, 98, 103, 40, names[i], 18, i == current ? Blue : Muted, true);
-                if (i < current && Click(new Rect(x, 98, 140, 40), names[i])) Navigate((Page)((int)Page.Session + i));
+                if (tasks == null || tasks.Length != d.Tasks.Length) return;
+                var check = new PilotStudySetup { ObserverId=observer, BlockSeconds=seconds };
+                Array.Copy(tasks, check.Tasks, tasks.Length);
+                if (check.IdentityIssue() != null || check.TasksIssue() != null) return;
+                d.ObserverId=observer; d.BlockSeconds=seconds; d.SourceLibraryOnly=library;
+                d.ShowHints=hints; d.ShowPadColours=pad; d.AllowReplacement=retest;
+                Array.Copy(tasks,d.Tasks,tasks.Length);
             }
         }
 
-        PilotCommand Footer(Page back, string label, string issue, Page? next)
+        const string PreferenceKey = "ViveStudy.StationSettings.v1";
+        Preferences defaults;
+        string sheet, planIssue, appliedId;
+        bool useSheet, hasSheet, focusId;
+        internal void RememberSettings()
         {
-            if (Button(42, 597, 118, 52, "Back")) Navigate(back);
-            if (error != null || issue != null)
-                Text(182, 574, 590, 99, error ?? issue, 16, error != null ? Red : Muted, true);
-            if (Button(791, 597, 207, 52, label, Blue, issue == null))
+            if (useSheet || Application.isEditor) return;
+            try
             {
-                if (!next.HasValue) return PilotCommand.Join;
-                Navigate(next.Value);
+                PlayerPrefs.SetString(PreferenceKey, JsonUtility.ToJson(Preferences.From(Draft)));
+                PlayerPrefs.Save();
             }
+            catch (Exception) { Debug.LogWarning("Vive-Study could not save this computer's session settings."); }
+        }
+
+        void LoadStation()
+        {
+            if (defaults != null) return;
+            if (!Application.isEditor)
+            {
+                try
+                {
+                    if (PlayerPrefs.HasKey(PreferenceKey))
+                        JsonUtility.FromJson<Preferences>(PlayerPrefs.GetString(PreferenceKey))?.Apply(Draft);
+                }
+                catch (Exception) { Debug.LogWarning("Vive-Study could not read saved settings."); }
+                sheet = Path.GetFullPath(Path.Combine(Application.dataPath, "..", "..", "session-plan.csv"));
+                hasSheet = useSheet = File.Exists(sheet);
+            }
+            defaults = Preferences.From(Draft);
+        }
+
+        internal void UpdateIdentity(string value)
+        {
+            value = (value ?? "").Trim().ToUpperInvariant();
+            if (value.Length == 3 && value[0] >= '0' && value[0] <= '9') value = "P" + value;
+            if (Draft.ParticipantId == value) return;
+            Draft.ParticipantId = value;
+            // A new ID can never silently inherit the previous assignment.
+            Draft.EnrollmentSlot = useSheet ? "" : PilotStudySetup.SuggestedSlot(value);
+            Array.Clear(Draft.ClipPaths, 0, Draft.ClipPaths.Length);
+            appliedId = error = planIssue = null;
+            if (useSheet) LoadAssignment();
+        }
+
+        void LoadAssignment()
+        {
+            defaults.Apply(Draft);
+            if (!useSheet || Draft.ParticipantId.Length != 4) return;
+            if (!PilotAssignmentSheet.TryFind(sheet, Draft.ParticipantId, out var row, out planIssue)) return;
+            appliedId = row.ParticipantId;
+            Preferences.From(row).Apply(Draft);
+            Draft.EnrollmentSlot = row.EnrollmentSlot;
+            Array.Copy(row.ClipPaths, Draft.ClipPaths, row.ClipPaths.Length);
+        }
+
+        void Configure()
+        {
+            string title = useSheet ? "Session plan" : "Session settings";
+            Text(42, 96, 650, 43, title, 29, Ink, true);
+            if (Button(790, 97, 208, 44, "Back to session")) Navigate(Page.Session);
+            Panel(42, 164, 956, 402);
+        }
+
+        PilotCommand Session()
+        {
+            string source = useSheet ? "From session-plan.csv" :
+                (Draft.EnrollmentSlot == PilotStudySetup.SuggestedSlot(Draft.ParticipantId) ?
+                    "Suggested from ID. Edit if needed." : "Manual slot. Check before joining.");
+            Text(42, 94, 340, 42, "Participant session", 28, Ink, true);
+            if (hasSheet && Button(365, 94, 200, 42, useSheet ? "Enter manually" : "Use session plan"))
+            {
+                if (!useSheet && Draft.IdentityIssue() == null && Draft.TasksIssue() == null) defaults = Preferences.From(Draft);
+                bool keepAssignment = useSheet && appliedId != null && appliedId == Draft.ParticipantId;
+                useSheet = !useSheet;
+                appliedId = planIssue = error = null;
+                if (!keepAssignment)
+                {
+                    Draft.EnrollmentSlot = useSheet ? "" : PilotStudySetup.SuggestedSlot(Draft.ParticipantId);
+                    Array.Clear(Draft.ClipPaths, 0, Draft.ClipPaths.Length);
+                    LoadAssignment();
+                }
+                GUI.FocusControl(null);
+                return PilotCommand.None;
+            }
+            bool locked = useSheet;
+            if (Mode(576, !Draft.SourceLibraryOnly, "Study", !locked)) { Draft.SourceLibraryOnly = false; error = null; }
+            if (Mode(762, Draft.SourceLibraryOnly, "Source library", !locked)) { Draft.SourceLibraryOnly = true; error = null; }
+
+            Panel(42, 147, 956, 124);
+            Text(64, 154, 210, 29, "Participant ID", 17, Ink, true);
+            Text(580, 154, 140, 29, "Slot", 17, Ink, true);
+            Text(750, 154, 184, 29, "Observer", 17, Ink, true);
+            Text(280, 154, 300, 29, "Room code", 17, Ink, true);
+            UpdateIdentity(Field(64, 185, 195, "Participant ID", Draft.ParticipantId));
+            string code = Field(280, 185, 278, "Room code", Draft.RoomCode, 22).ToUpperInvariant()
+                .Trim().Replace("-", "").Replace(" ", "");
+            if (code != Draft.RoomCode) { Draft.RoomCode = code; error = null; }
+            if (locked)
+            {
+                Text(580, 186, 142, 44, Draft.EnrollmentSlot, 20, Blue, true);
+                Text(750, 186, 196, 44, appliedId == null ? "" : Draft.ObserverId, 18, Blue, true);
+            }
+            else
+            {
+                Draft.EnrollmentSlot = Field(580, 185, 146, "Enrollment slot", Draft.EnrollmentSlot);
+                Draft.ObserverId = Field(750, 185, 223, "Observer ID", Draft.ObserverId);
+            }
+            if (focusId && Event.current.type == EventType.Repaint)
+            {
+                focusId = false;
+                GUI.FocusControl("Participant ID");
+            }
+            Text(64, 232, 205, 33, "P001 or 001", 16, Muted);
+            Text(580, 232, 400, 33, source, 16, Muted);
+            Text(280, 232, 273, 33, "8 characters from Operator", 16, Muted);
+
+            Panel(42, 283, 956, 280);
+            Text(64, 292, 300, 43, "Task order", 23, Ink, true);
+            if (Button(775, 294, 198, 40, "Tasks and settings", null, !locked)) Navigate(Page.Tasks);
+            bool valid = Draft.TryPreview(out preview, out var issue);
+            if (valid && !Draft.SourceLibraryOnly &&
+                Button(577, 294, 185, 40, locked ? "View clips" : "Assign clips")) Navigate(Page.Clips);
+            if (valid)
+            {
+                string summary = preview.Tasks.Count + (preview.Tasks.Count == 1 ? " task" : " tasks") +
+                    "   /   " + Draft.BlockSeconds + " s per block";
+                Text(239, 294, 333, 40, summary, 17, Muted, true);
+                int row = 0;
+                foreach (var task in preview.Tasks)
+                {
+                    int y = 342 + 36 * row;
+                    if ((row & 1) == 0) Box(63, y, 910, 35, Paper, 6);
+                    Text(75, y, 201, 35, (++row) + ".  " + PilotStudySetup.TaskLabel(task), 16, Ink, true);
+                    Text(284, y, 550, 35, string.Join("   /   ", Array.ConvertAll(preview.Conditions(task), ConditionLabel)), 16, Ink);
+                    if (!Draft.SourceLibraryOnly)
+                    {
+                        bool set = !String.IsNullOrWhiteSpace(Draft.ClipPaths[(int)task]);
+                        Text(833, y, 137, 35, set ? "Clip selected" : "Clip needed", 15, set ? Green : Warn, true);
+                    }
+                }
+            }
+            else
+            {
+                int row = 0;
+                for (int i = 0; i < Draft.Tasks.Length; i++)
+                    if (Draft.Tasks[i] && !locked)
+                        Text(75, 342 + 36 * row++, 820, 35, PilotStudySetup.TaskLabel((PilotTask)i), 18, Ink, true);
+                Text(locked ? 74 : 392, 343, 558, 116, locked ? "Enter a participant ID to load the assigned tasks and clips." :
+                    "Enter your participant ID to preview the assigned order.", 18, Muted);
+            }
+            Text(66, 524, 905, 34, Draft.SourceLibraryOnly ?
+                "Live only. Record source clips for later replay." :
+                "Four conditions per task. Joining checks each assigned replay clip.", 16, Muted);
+
+            if (GUI.changed) error = null;
+            if (Button(42, 589, 112, 56, "Back")) Navigate(Page.Role);
+            string blocker = planIssue ?? (locked && appliedId != Draft.ParticipantId ? "Enter the assigned participant ID." :
+                issue ?? Draft.ClipsIssue() ?? Draft.RoomIssue());
+            string note = error ?? blocker ?? "Both headsets start after the operator confirms. Recording choices stay in the headset.";
+            Text(177, 568, 575, 102, note, 16, error != null || planIssue != null ? Red : Muted, true);
+            if (Button(771, 589, 227, 56, "Join room", Green, blocker == null)) return PilotCommand.Join;
             return PilotCommand.None;
         }
 
-        void Identity()
+        static bool Mode(float x, bool selected, string label, bool editable)
         {
-            Text(70, 184, 860, 44, "Session details", 27, Ink, true);
-            Text(70, 242, 263, 26, "Participant ID", 17, Ink, true);
-            Text(380, 242, 260, 26, "Enrollment slot", 17, Ink, true);
-            Text(686, 242, 276, 26, "Observer ID", 17, Ink, true);
-            Draft.ParticipantId = Field(70, 277, 276, "Participant ID", Draft.ParticipantId).ToUpperInvariant();
-            Draft.EnrollmentSlot = Field(380, 277, 272, "Enrollment slot", Draft.EnrollmentSlot);
-            Draft.ObserverId = Field(686, 277, 282, "Observer ID", Draft.ObserverId);
-            Text(70, 329, 285, 31, "Anonymous code, P001 to P999", 16, Muted);
-            Text(380, 329, 296, 31, "First slot is 0. Keep it on retests.", 16, Muted);
-            Text(686, 329, 288, 31, "Trained observer for Live clips", 16, Muted);
-            Text(70, 378, 860, 32, "Session type", 17, Ink, true);
-            if (Mode(70, !Draft.SourceLibraryOnly, "Study", "Four conditions per task. Requires one assigned Yoked clip for each task."))
-                Draft.SourceLibraryOnly = false;
-            if (Mode(530, Draft.SourceLibraryOnly, "Source library", "Live only. Record new observer motion for future Yoked sessions."))
-                Draft.SourceLibraryOnly = true;
+            float w = x < 700 ? 176 : 236;
+            var rect = new Rect(x, 94, w, 42);
+            Box(x, 94, w, 42, selected ? Blue : Line, 10);
+            if (!selected) Box(x+2, 96, w-4, 38, White, 9);
+            Center(x, 94, w, 42, label, 17, selected ? White : Muted);
+            return editable && Click(rect, label);
         }
 
-        static bool Mode(float x, bool on, string title, string detail)
-        {
-            var r = new Rect(x, 417, 438, 120);
-            Box(x, 417, 438, 120, on || Hover(r) ? Blue : Line, 12);
-            Box(x + 2, 419, 434, 116, on ? Sky : White, 10);
-            Box(x + 18, 436, 22, 22, on ? Blue : Muted, 11);
-            Box(x + 20, 438, 18, 18, White, 9);
-            if (on) Box(x + 24, 442, 10, 10, Blue, 5);
-            Text(x + 53, 428, 355, 36, title, 20, on ? Blue : Ink, true);
-            Text(x + 53, 468, 364, 57, detail, 17, Muted);
-            return Click(r, title);
-        }
 
         void Tasks()
         {
             Text(70, 182, 460, 42, "Choose tasks", 26, Ink, true);
+            if (Button(310, 184, 86, 38, "All")) for (int i = 0; i < Draft.Tasks.Length; i++) Draft.Tasks[i] = true;
+            if (Button(406, 184, 86, 38, "Clear")) Array.Clear(Draft.Tasks, 0, Draft.Tasks.Length);
             int count = 0;
             for (int i = 0; i < Draft.Tasks.Length; i++)
             {
@@ -259,14 +404,21 @@ namespace AvatarStroop.Unity
 
         void Clips()
         {
-            Text(70, 179, 820, 42, "Assign Yoked clips", 26, Ink, true);
-            Text(70, 221, 906, 32, "Choose completed Live recordings from another participant. You can also paste file paths.", 17, Muted);
+            Text(70, 179, 820, 42, useSheet ? "Assigned Yoked clips" : "Assign Yoked clips", 26, Ink, true);
+            Text(70, 221, 906, 32, useSheet ? "These files come from the session plan. Switch to manual entry to change them." : "Choose completed Live recordings from another participant. You can also paste file paths.", 17, Muted);
             int y = 265;
             foreach (var task in preview.Tasks)
             {
                 int index = (int)task;
                 string title = PilotStudySetup.TaskLabel(task);
                 Text(70, y, 188, 46, title, 17, Ink, true);
+                if (useSheet)
+                {
+                    string file = Path.GetFileName(Draft.ClipPaths[index]);
+                    Text(265, y, 700, 46, file.Length > 68 ? "..." + file.Substring(file.Length - 65) : file, 16, Muted);
+                    y += 58;
+                    continue;
+                }
                 string field = "Clip " + task;
                 string value = Field(265, y, 568, field, Draft.ClipPaths[index], 16);
                 if (value.Length > 0 && GUI.GetNameOfFocusedControl() != field)
@@ -291,30 +443,6 @@ namespace AvatarStroop.Unity
                 }
                 y += 58;
             }
-        }
-
-        void Review()
-        {
-            Text(70, 182, 880, 44, "Review the assignment", 26, Ink, true);
-            Text(70, 231, 891, 34, preview.ParticipantId + "    /    Slot " + preview.EnrollmentSlot +
-                "    /    " + (preview.SourceLibraryOnly ? "Source library" : "Study") + "    /    " +
-                Duration(preview.Tasks.Count * (preview.SourceLibraryOnly ? 1 : 4), preview.BlockSeconds), 18, Muted, true);
-            int y = 276, n = 1;
-            foreach (var task in preview.Tasks)
-            {
-                if (n % 2 == 1) Box(69, y, 900, 35, Paper, 6);
-                Text(85, y, 245, 35, n++ + ".   " + PilotStudySetup.TaskLabel(task), 17, Ink, true);
-                Text(336, y, 623, 35, string.Join("    /    ", Array.ConvertAll(preview.Conditions(task), ConditionLabel)), 17, Muted);
-                y += 37;
-            }
-            Box(70, 470, 898, 1, Line, 0);
-            Text(72, 484, 490, 27, "Operator room code", 18, Ink, true);
-            Text(72, 512, 540, 30, preview.SourceLibraryOnly ?
-                "A " + preview.LiveEyeLossSeconds.ToString("0.###", CultureInfo.InvariantCulture) +
-                " s gaze gap excludes the clip. The task continues." :
-                "Joining checks the clips and locks this assignment.", 16, Muted);
-            string code = Field(628, 489, 338, "Room code", Draft.RoomCode, 22).ToUpperInvariant();
-            if (code != Draft.RoomCode) { error = null; Draft.RoomCode = code; }
         }
 
         internal static string ConditionLabel(PilotCondition value)

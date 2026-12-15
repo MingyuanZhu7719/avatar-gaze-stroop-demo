@@ -3,6 +3,7 @@ using System;
 using System.Collections;
 using System.Collections.Generic;
 using System.Reflection;
+using System.IO;
 using AvatarStroop.Core;
 using AvatarStroop.Runtime;
 using UnityEditor;
@@ -16,7 +17,7 @@ namespace AvatarStroop.Unity.Editor
     {
         sealed class Clock : IClock
         {
-            public double Now => 0;
+            public double Now { get; set; }
             public string ClockId => "pilot-console-fixture";
         }
 
@@ -144,64 +145,120 @@ namespace AvatarStroop.Unity.Editor
                 var draft = window.Draft;
                 Require(String.IsNullOrEmpty(draft.ParticipantId) && String.IsNullOrEmpty(draft.EnrollmentSlot),
                     "identity or assignment prefilled for a new participant");
-                Visible("Choose tasks", false);
-                draft.ParticipantId = "invalid";
+                Visible("Join room", false);
+                Visible("Room code");
+                Click("Tasks and settings");
                 yield return null;
-                Visible("Choose tasks", false);
-                draft.ParticipantId = "P999";
+                Page("Tasks");
+                Click("Back to session");
+                yield return null;
+                Page("Session");
+                window.Identity("P000");
+                yield return null;
+                Visible("Join room", false);
+                Require(draft.EnrollmentSlot == "", "invalid ID suggested a slot");
+                window.Identity("001");
+                yield return null;
+                Require(draft.ParticipantId == "P001" && draft.EnrollmentSlot == "0", "first slot suggestion");
+                window.Identity("p002");
+                yield return null;
+                Require(draft.ParticipantId == "P002" && draft.EnrollmentSlot == "1", "second slot suggestion");
                 draft.EnrollmentSlot = "5";
                 draft.ObserverId = "R01";
+                draft.RoomCode = "AB23CD45";
                 Click("Source library");
                 yield return null;
                 Require(draft.SourceLibraryOnly, "source mode was not selected");
-                Click("Choose tasks");
-                yield return null;
-                Page("Tasks");
                 Visible("Assign clips", false);
-                Click("Ink colour");
-                yield return null;
-                Visible("Review session", false);
-                Click("Visual search");
-                yield return null;
-                Click("Review session");
-                yield return null;
-                Page("Review");
-                Visible("Room code"); Visible("Join room", false);
-                draft.RoomCode = "AB23CD45";
-                yield return null;
                 Click("Join room", "Join");
                 yield return null;
-                Click("Back");
+                Click("Tasks and settings");
                 yield return null;
                 Page("Tasks");
-                Click("Back");
+                Click("Clear");
+                yield return null;
+                Visible("Done", false);
+                Click("All");
+                yield return null;
+                Require(Array.TrueForAll(draft.Tasks, t => t), "All skipped a task");
+                Click("Clear");
+                yield return null;
+                Click("Visual search");
+                yield return null;
+                Click("Done");
                 yield return null;
                 Page("Session");
                 Click("Study");
                 yield return null;
                 Require(!draft.SourceLibraryOnly, "study mode was not selected");
-                Click("Choose tasks");
-                yield return null;
-                Page("Tasks");
                 Require(draft.Tasks[(int)PilotTask.VisualSearch] && !draft.Tasks[(int)PilotTask.InkColour],
                     "task selection changed on return");
+                Visible("Join room", false);
                 Click("Assign clips");
                 yield return null;
                 Page("Clips");
-                Visible("Clip VisualSearch"); Visible("Review session", false);
+                Visible("Clip VisualSearch");
                 // No file is opened. Metadata validation belongs to the command handler.
                 draft.ClipPaths[(int)PilotTask.VisualSearch] = "synthetic.yoked.csv";
                 yield return null;
-                Click("Review session");
-                yield return null;
-                Page("Review");
-                Click("Back");
-                yield return null;
-                Page("Clips");
-                Click("Session");
+                Click("Done");
                 yield return null;
                 Page("Session");
-                Require(draft.ParticipantId == "P999" && draft.EnrollmentSlot == "5", "back navigation reset identity");
+                Require(draft.ParticipantId == "P002" && draft.EnrollmentSlot == "5", "lost manual slot override");
+                Click("Join room", "Join");
+                yield return null;
+                var saved = window.RestorePreferences();
+                Require(saved.Tasks[(int)PilotTask.VisualSearch] && saved.ObserverId == draft.ObserverId &&
+                    !saved.SourceLibraryOnly && saved.ParticipantId == "" && saved.EnrollmentSlot == "" &&
+                    saved.RoomCode == "" && Array.TrueForAll(saved.ClipPaths, String.IsNullOrEmpty),
+                    "station preferences lost the selected task or retained private session fields");
+                window.Identity("007");
+                yield return null;
+                Require(draft.ParticipantId == "P007" && draft.EnrollmentSlot == "6" &&
+                    Array.TrueForAll(draft.ClipPaths, String.IsNullOrEmpty), "another ID inherited an assignment");
+                Visible("Join room", false);
+                var file = Path.GetTempFileName();
+                try
+                {
+                    File.WriteAllText(file, PilotAssignmentSheet.Header +
+                        "\nP002,57,R12,Study,120,Clips/source.yoked.csv,,,,\nP003,3,R08,SourceLibrary,90,,,,,Live\n");
+                    window.OfferPlan(file);
+                    yield return null;
+                    Click("Use session plan");
+                    yield return null;
+                    Visible("Join room", false);
+                    Visible("Enrollment slot", false);
+                    window.Identity("002");
+                    yield return null;
+                    Require(draft.EnrollmentSlot == "57" && draft.ObserverId == "R12" && draft.Tasks[0] &&
+                        !draft.SourceLibraryOnly && draft.ClipPaths[0].EndsWith("source.yoked.csv"), "session plan not applied");
+                    Click("View clips");
+                    yield return null;
+                    Visible("Browse", false);
+                    Visible("Clip InkColour", false);
+                    Click("Done");
+                    yield return null;
+                    Click("Join room", "Join");
+                    yield return null;
+                    Click("Enter manually");
+                    yield return null;
+                    Visible("Enrollment slot");
+                    Require(draft.EnrollmentSlot == "57" && draft.ClipPaths[0].EndsWith("source.yoked.csv"),
+                        "manual edit discarded the current plan");
+                    draft.EnrollmentSlot = "11";
+                    yield return null;
+                    Click("Use session plan");
+                    yield return null;
+                    Require(draft.EnrollmentSlot == "57", "plan did not restore assignment");
+                    window.Identity("P003");
+                    yield return null;
+                    Require(draft.SourceLibraryOnly && draft.BlockSeconds == "90" && draft.Tasks[4] &&
+                        !draft.Tasks[0] && Array.TrueForAll(draft.ClipPaths, String.IsNullOrEmpty), "plan change inherited a clip");
+                    Visible("View clips", false);
+                    Click("Join room", "Join");
+                    yield return null;
+                }
+                finally { File.Delete(file); }
                 Click("Back");
                 yield return null;
                 Page("Role");
@@ -211,49 +268,139 @@ namespace AvatarStroop.Unity.Editor
                 Visible("Start headset", false);
                 window.Set("RoomReady", true);
                 yield return null;
-                // The peer arrives between press and release. Both actions
-                // occupy the same pixels but need distinct physical clicks.
-                Vector2 point = Down("Start headset");
+                Visible("Start headset", false);
+                Visible("Confirm participant", false);
                 window.Set("PeerJoined", true);
                 yield return null;
-                Visible("Confirm participant");
-                Require(window.Controls["Confirm participant"].Contains(point), "room race no longer tests overlapping targets");
+                // The room fails between press and release. Both actions
+                // occupy the same pixels but need distinct physical clicks.
+                Vector2 point = Down("Confirm participant");
+                window.Set("Ended", true);
+                window.Set("CanRetry", true);
+                yield return null;
+                Visible("Return to setup");
+                Require(window.Controls["Return to setup"].Contains(point), "room race no longer tests overlapping targets");
                 Up(point);
+                yield return null;
+                Click("Return to setup", "RetryRoom");
+                window.Set("Ended", false);
+                window.Set("CanRetry", false);
                 yield return null;
                 Click("Confirm participant", "ConfirmPeer");
                 window.Set("ConfirmSent", true);
                 yield return null;
                 Visible("Confirm participant", false);
-                point = Down("Start headset");
+                Visible("Start headset", false);
                 window.Set("Connected", true);
+                window.Set("RoomInfo", "Paired\nSynthetic network timing\nSynthetic service diagnostics");
                 yield return null;
-                Up(point, "StartHeadset");
+                Visible("Start headset", false);
+                Visible("Retry headset", false);
+                Require(window.Commands.Count == 0, "repaint requested an automatic headset start");
+                window.Set("ViewAttempted", true);
+                window.Set("CanRetryHeadset", true);
+                yield return null;
+                Click("Retry headset", "RetryHeadset");
+                window.Set("CanRetryHeadset", false);
                 window.Set("ViewRunning", true);
+                window.Set("HeadReady", true);
+                window.Set("Focused", true);
+                window.Set("RemotePhase", "Preparing next block");
                 yield return null;
+                Visible("Retry headset", false);
+                Visible("Begin block", false);
+                window.Set("RemotePhase", "Countdown");
+                window.Set("RemoteCountdown", 5);
+                yield return null;
+                Visible("Begin block", false);
                 Click("Details");
                 yield return null;
+                Require(!window.ExitPending, "operator details should not block hands-free admission");
                 Click("Overview");
                 yield return null;
                 Click("Exit");
                 yield return null;
+                Require(window.ExitPending, "operator confirmation must hold automatic start");
                 Click("Cancel");
                 yield return null;
+                Require(!window.ExitPending, "cancelled exit still holds automatic start");
                 Visible("Details");
 
                 window.Run(false);
-                var session = new PilotSession(new PilotConfiguration("P999", 5, new[] { PilotTask.VisualSearch }), new Clock());
+                var clock = new Clock();
+                var session = new PilotSession(new PilotConfiguration("P999", 5, new[] { PilotTask.InkColour }), clock);
                 window.Set("Session", session);
                 window.Set("Writer", "Not started");
                 window.Set("RoomReady", true);
                 yield return null;
+                Visible("Confirm participant", false);
+                Visible("Start headset", false);
                 Click("Withdraw");
                 yield return null;
+                Require(window.ExitPending, "withdrawal confirmation must hold automatic start");
+                window.Set("Connected", true);
+                yield return null;
+                Require(window.ExitPending && window.Commands.Count == 0, "pairing bypassed withdrawal confirmation");
                 Click("Cancel");
                 yield return null;
+                Require(!window.ExitPending, "cancelled withdrawal still holds automatic start");
                 Click("Withdraw");
                 yield return null;
                 Click("Confirm withdrawal", "Withdraw");
                 Require(session.Phase == PilotPhase.Setup, "drawing or clicking changed the synthetic session");
+
+                // Headset choices and task transitions are input-driven.
+                window.Set("ViewAttempted", true);
+                window.Set("ViewRunning", true);
+                window.Set("ControllerReady", true);
+                yield return null;
+                Visible("Start headset", false);
+                window.Set("Consent", 1);
+                yield return null;
+                Require(window.Commands.Count == 0 && session.Phase == PilotPhase.Setup,
+                    "desktop advanced before both recording choices");
+                window.Set("Consent", 2);
+                session.BeginTutorial();
+                yield return null;
+                Visible("Request exam", false);
+                session.MarkPresented(session.CurrentTrial.Id);
+                clock.Now += .25;
+                Require(session.SubmitPad(session.CurrentTrial.ExpectedPad.Value), "tutorial response rejected");
+                yield return null;
+                Visible("Request exam", false);
+                Visible("Continue tutorial", false);
+                session.RequestExam();
+                yield return null;
+                Visible("Start exam", false);
+                session.BeginExam();
+                clock.Now += 5;
+                session.Tick();
+                for (int i = 0; i < 10; i++)
+                {
+                    session.MarkPresented(session.CurrentTrial.Id);
+                    clock.Now += .25;
+                    Require(session.SubmitPad(session.CurrentTrial.ExpectedPad.Value), "exam response rejected");
+                }
+                yield return null;
+                Visible("Continue", false);
+                Require(window.Commands.Count == 0 && session.Phase == PilotPhase.ExamResult,
+                    "desktop advanced beyond the exam result");
+                session.Continue();
+                // Only the polling loop may start a formal countdown. Neither
+                // a blocked nor an eligible desktop panel offers a start button.
+                window.Set("StartWait", "Release the trigger.");
+                yield return null;
+                Visible("Begin block", false);
+                window.Set("StartWait", null);
+                yield return null;
+                Visible("Begin block", false);
+                Require(window.Commands.Count == 0 && session.Phase == PilotPhase.BlockReady,
+                    "desktop requested or triggered a formal countdown");
+                session.SetLiveEyeAvailability(true);
+                session.BeginBlock();
+                yield return null;
+                Visible("Begin block", false);
+                Require(window.Commands.Count == 0 && session.Phase == PilotPhase.Countdown, "desktop changed the countdown");
                 Debug.Log("PILOT_CONSOLE_FIXTURE_SIZE " + size + " checks=" + checks);
             }
         }
@@ -274,7 +421,23 @@ namespace AvatarStroop.Unity.Editor
         internal int Hot, Paint;
 
         internal string Page => panel.GetType().GetProperty("Current", Members).GetValue(panel).ToString();
+        internal bool ExitPending => (bool)panel.GetType().GetProperty("ExitPending", Members).GetValue(panel);
         internal PilotStudySetup Draft => (PilotStudySetup)panel.GetType().GetField("Draft", Members).GetValue(panel);
+        internal PilotStudySetup RestorePreferences()
+        {
+            var type = Runtime("PilotSetupPanel+Preferences");
+            var saved = type.GetMethod("From", Members | BindingFlags.Static).Invoke(null, new object[] { Draft });
+            var restored = JsonUtility.FromJson(JsonUtility.ToJson(saved), type);
+            var target = new PilotStudySetup { ParticipantId = "", EnrollmentSlot = "" };
+            type.GetMethod("Apply", Members).Invoke(restored, new object[] { target });
+            return target;
+        }
+        internal void OfferPlan(string path)
+        {
+            panel.GetType().GetField("sheet", Members).SetValue(panel, path);
+            panel.GetType().GetField("hasSheet", Members).SetValue(panel, true);
+        }
+        internal void Identity(string id) => panel.GetType().GetMethod("UpdateIdentity", Members).Invoke(panel, new object[] { id });
         internal void Set(string key, object value) => argument.GetType().GetField(key, Members).SetValue(argument, value);
 
         void Use(string name, object state)

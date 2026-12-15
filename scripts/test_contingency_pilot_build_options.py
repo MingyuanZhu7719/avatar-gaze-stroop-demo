@@ -35,7 +35,7 @@ class ContingencyPilotBuildOptionsTests(unittest.TestCase):
         self.assertEqual(build.PILOT_PROTOCOL, manifest["protocol"])
         self.assertEqual(build.PILOT_PROTOCOL, intent["protocol"])
         self.assertEqual("Vive-Study - Contingency Pilot", manifest["product_name"])
-        self.assertEqual("3.2.1", manifest["product_version"])
+        self.assertEqual("3.4.1", manifest["product_version"])
         self.assertEqual("contingency-pilot-v1", manifest["protocol"])
         self.assertEqual(["InkColour", "WordMeaning", "SameDirection", "OppositeDirection", "VisualSearch"], manifest["available_tasks"])
         self.assertEqual(["Live", "Yoked", "SustainedGaze", "NoAvatar"], manifest["available_conditions"])
@@ -56,14 +56,19 @@ class ContingencyPilotBuildOptionsTests(unittest.TestCase):
 
     def test_pilot_guide_states_actual_tasks_recording_boundaries_and_pending_acceptance(self):
         guide = build.start_here_text(guide="SYNTHETIC PILOT GUIDE", pilot=True)
-        for text in ("3.2.1", "contingency-pilot-v1", "Operator PC", "Participant PC", "Study", "Source library",
+        for text in ("3.4.1", "contingency-pilot-v1", "Operator PC", "Participant PC", "Study", "Source library",
                      "Ink colour", "Word meaning", "Same direction", "Opposite direction", "Visual search",
                      "Live WoZ", "Yoked replay", "sustained gaze", "no avatar",
                      "formal windows", "independently acquired source clip", "contingency-pilot.enabled",
                      "starts no XR view, task, network connection or recording", "acceptance", "pending"):
             self.assertIn(text, guide)
-        steps = ("Eye tools", "Create room", "Set up session", "Tasks", "Browse", "Review", "Join room",
-                 "Confirm participant", "Start headset", "Begin block", "Details", "Withdraw", "Closed", "Open CSV")
+        steps = ("Eye tools", "Create room", "Set up session", "Tasks and settings", "Assign clips", "Browse", "Join room",
+                 "Confirm participant", "Both headsets start automatically", "five-second countdown starts automatically", "Details", "Withdraw", "Closed", "Open CSV")
+        self.assertNotIn("Begin block", guide)
+        self.assertNotIn("Start headset", guide)
+        self.assertIn("P001 suggests slot 0", guide)
+        self.assertIn("up to 500 ms after receipt", guide)
+        self.assertIn("session-plan.csv", guide)
         offsets = [guide.index(step) for step in steps]
         self.assertEqual(sorted(offsets), offsets)
         self.assertTrue(guide.endswith("SYNTHETIC PILOT GUIDE"))
@@ -86,6 +91,7 @@ class ContingencyPilotBuildOptionsTests(unittest.TestCase):
         source, project, output = self.root / "source", self.root / "project", self.root / "output"
         (source / "docs").mkdir(parents=True)
         project.mkdir()
+        (source / "docs/session-plan.example.csv").write_bytes(b"synthetic template")
         (source / "docs/contingency-pilot.md").write_text("SYNTHETIC PILOT GUIDE", encoding="utf-8")
         args = ["build", "--editor", "NEVER-LAUNCHED", "--project", str(project), "--output", str(output), "--contingency-pilot"]
         if check_only:
@@ -126,6 +132,8 @@ class ContingencyPilotBuildOptionsTests(unittest.TestCase):
         self.assertEqual("built", manifest["status"])
         self.assertFalse(manifest["hardware_validated"])
         self.assertTrue((output / "LocalParticipantData").is_dir())
+        self.assertEqual(b"synthetic template", (output / "session-plan.example.csv").read_bytes())
+        self.assertFalse((output / "session-plan.csv").exists())
         self.assertEqual(build.PILOT_PROTOCOL, (output / "UnityPlayer" / build.PILOT_MARKER).read_text(encoding="utf-8"))
         self.assertEqual(build.start_here_text(guide="SYNTHETIC PILOT GUIDE", pilot=True), (output / "START-HERE.txt").read_text(encoding="utf-8"))
 

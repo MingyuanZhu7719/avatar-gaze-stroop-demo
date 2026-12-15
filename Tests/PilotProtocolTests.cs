@@ -163,6 +163,60 @@ namespace AvatarStroop.Tests
                 clock.Advance(2);s.MarkPresented(s.CurrentTrial.Id);var trial=s.CurrentTrial;clock.Advance(.42);s.SubmitPad(trial.ExpectedPad.Value);
                 Check.Near(.42,trial.ReactionSeconds.Value);
             });
+            suite.Run("Pilot formal countdown cancellation cannot affect the exam or an active trial",()=>{
+                var clock=new ManualClock();var s=New(clock);s.BeginTutorial();s.RequestExam();s.BeginExam();
+                Check.True(!s.IsBlockCountdown&&!s.EyeRecordingRequested);
+                Check.Throws<InvalidOperationException>(()=>s.CancelBlockCountdown("headset_lost"));
+                clock.Advance(5);s.Tick();
+                for(int i=0;i<10;i++)Answer(s,clock);
+                s.Continue();s.SetLiveEyeAvailability(true);s.BeginBlock();
+                Check.True(s.IsBlockCountdown);
+                Check.Throws<ArgumentException>(()=>s.CancelBlockCountdown(" "));
+                clock.Advance(5);s.Tick();var trial=s.CurrentTrial;
+                Check.True(!s.IsBlockCountdown);
+                Check.Throws<InvalidOperationException>(()=>s.CancelBlockCountdown("headset_lost"));
+                Check.Equal(PilotPhase.Formal,s.Phase);Check.True(trial==s.CurrentTrial);
+                Check.True(!s.Events.Any(e=>e.Kind=="formal_countdown_cancelled"));
+            });
+            suite.Run("Pilot readiness loss before a late tick retries the same block with a fresh five seconds",()=>{
+                foreach(PilotCondition condition in Enum.GetValues(typeof(PilotCondition)))
+                {
+                    var clock=new ManualClock();var s=New(clock,slot:SlotFor(condition));Ready(s,clock);
+                    s.BeginBlock();clock.Advance(5.5);s.CancelBlockCountdown("headset_lost");
+                    clock.Advance(20);s.Tick();
+                    Check.Equal(PilotPhase.BlockReady,s.Phase);Check.True(!s.IsBlockCountdown&&s.EyeRecordingRequested);
+                    Check.True(!s.FormalStartTime.HasValue&&s.CurrentTrial==null);
+                    Check.Equal(0,s.BlockIndex);Check.Equal(1,s.BlockAttempt);Check.Equal(condition,s.Condition.Value);
+                    if(condition==PilotCondition.Live)Check.True(!s.CanBeginBlock);
+                    var cancel=s.Events.Single(e=>e.Kind=="formal_countdown_cancelled");
+                    Check.Equal("headset_lost",cancel.Fields["reason"]);Check.Equal("Countdown",cancel.Fields["phase"]);
+                    Check.Equal("0",cancel.Fields["remaining_seconds"]);
+                    Check.True(!s.Events.Any(e=>e.Kind=="formal_begin"||e.Kind=="block_interrupted"||e.Kind=="replacement_queued"));
+                    s.SetLiveEyeAvailability(true);s.BeginBlock();Check.Near(5,s.CountdownRemaining);
+                    clock.Advance(4.5);s.Tick();Check.True(s.IsBlockCountdown);
+                    clock.Advance(.5);s.Tick();Check.Equal(PilotPhase.Formal,s.Phase);
+                    Check.Near(clock.Now,s.FormalStartTime.Value);Check.Near(s.Configuration.BlockSeconds,s.BlockRemaining);
+                    Check.Equal(1,s.Trials.Count(t=>t.LearningStage=="formal"));
+                    Check.Equal(1,s.Events.Count(e=>e.Kind=="block_prepared"));
+                    Check.Equal(1,s.Events.Count(e=>e.Kind=="formal_begin"));
+                    Check.Equal(1,s.Events.Count(e=>e.Kind=="eye_recording_window"));
+                    var starts=s.Events.Where(e=>e.Kind=="formal_countdown").ToArray();
+                    Check.Equal(2,starts.Length);Check.Equal(starts[0].Fields["list_index"],starts[1].Fields["list_index"]);
+                }
+            });
+            suite.Run("Pilot cancelled replacement countdown requires new Live recovery and retains one replacement",()=>{
+                var clock=new ManualClock();var s=New(clock,library:true);Ready(s,clock);Formal(s,clock);
+                s.InterruptBlock("original_fault");clock.Advance(30);s.Continue();
+                s.SetLiveEyeAvailability(true);clock.Advance(s.LiveRecoveryRemaining);s.BeginBlock();
+                clock.Advance(1);s.CancelBlockCountdown("operator_pose_unavailable");
+                Check.True(s.IsRetest&&!s.CanBeginBlock);Check.Equal(1,s.BlockIndex);Check.Equal(2,s.BlockAttempt);
+                s.SetLiveEyeAvailability(true);Check.Near(3,s.LiveRecoveryRemaining);
+                Check.Throws<InvalidOperationException>(()=>s.BeginBlock());
+                Formal(s,clock);Finish(s,clock);Check.Equal(PilotPhase.Ended,s.Phase);Check.True(!s.EyeRecordingRequested);
+                Check.Equal(1,s.Events.Count(e=>e.Kind=="replacement_queued"));
+                Check.Equal(1,s.Events.Count(e=>e.Kind=="block_interrupted"));
+                Check.Equal("1",s.Events.Last().Fields["complete_replacement_blocks"]);
+            });
             suite.Run("Pilot formal deadline censors last trial before coincident response",()=>{
                 var clock=new ManualClock();var s=New(clock);Ready(s,clock);Formal(s,clock);Present(s,clock);var trial=s.CurrentTrial;
                 clock.Advance(10);Check.True(!s.SubmitPad(trial.ExpectedPad.Value));Check.Equal(PilotPhase.Celebration,s.Phase);

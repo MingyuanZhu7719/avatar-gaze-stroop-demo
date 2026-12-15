@@ -1,4 +1,5 @@
 using System;
+using System.Globalization;
 using System.IO;
 using System.Text;
 using AvatarStroop.Core;
@@ -13,6 +14,10 @@ namespace AvatarStroop.Runtime
         public double SentAt,ReceivedAt;
         public string StateKey="",Task="",Phase="",Condition="";
         public bool SharePose,HeadValid,EyeValid;
+        // Operator reports headset readiness. Only the participant owns the
+        // formal countdown. Neither field requires a pose in non-Live blocks.
+        public bool OperatorReady;
+        public byte CountdownSeconds;
         public Vec3 Position,EyeDirection;
         public Rotation HeadRotation;
         public long? EchoSequence {get;internal set;}
@@ -68,6 +73,34 @@ namespace AvatarStroop.Runtime
             }
             Clear(reply);
         }
+        internal double? CurrentRoundTrip(PilotPeerFrame reply,double now)
+        {
+            return PilotWozLink.PoseCurrent(reply,stateKey,now,PilotWozLink.MaximumPoseAgeSeconds)&&
+                reply.Phase==phase&&reply.EchoSequence>=firstSequence ? reply.ApplicationRoundTripSeconds : null;
+        }
+    }
+
+    // Measure snapshots available to the application, after coalescing. Never
+    // bridge a break in sharing, a new block/attempt or a phase boundary.
+    internal sealed class PilotLiveGaps
+    {
+        internal double? LastSeconds {get;private set;}
+        internal double? MaxSeconds {get;private set;}
+        internal long OverWarning {get;private set;}
+        internal long OverLimit {get;private set;}
+
+        internal void Observe(PilotPeerFrame previous,PilotPeerFrame current)
+        {
+            if(previous==null||current==null||previous.Sequence>=current.Sequence||
+                previous.ReceivedAt>current.ReceivedAt||previous.Phase!=current.Phase||previous.Task!=current.Task||
+                !PilotWozLink.PoseCurrent(previous,previous.StateKey,previous.ReceivedAt,PilotWozLink.MaximumPoseAgeSeconds)||
+                !PilotWozLink.PoseCurrent(current,previous.StateKey,current.ReceivedAt,PilotWozLink.MaximumPoseAgeSeconds))return;
+            double gap=current.ReceivedAt-previous.ReceivedAt;
+            LastSeconds=gap;
+            MaxSeconds=Math.Max(MaxSeconds??0,gap);
+            if(current.ReceivedAt>previous.ReceivedAt+PilotWozLink.WarningPoseAgeSeconds)OverWarning++;
+            if(current.ReceivedAt>previous.ReceivedAt+PilotWozLink.MaximumPoseAgeSeconds)OverLimit++;
+        }
     }
     // Each pilot datagram is a complete snapshot, not a state transition or
     // a delta. Photon can invoke many callbacks within a single Service call.
@@ -90,7 +123,7 @@ namespace AvatarStroop.Runtime
             {error="receipt_clock";return false;}
             PilotPeerFrame frame;
             if(bytes==null||!PilotWozLink.TryDecode(bytes,bytes.Length,out frame)||
-                (isOperator&&frame.EchoSequence.HasValue))
+                (isOperator ? frame.EchoSequence.HasValue||frame.OperatorReady : frame.CountdownSeconds!=0))
             {error="invalid_pilot_packet";return false;}
             lastReceipt=receipt;
             if(ended||frame.Sequence<=highest)return true;
@@ -112,12 +145,16 @@ namespace AvatarStroop.Runtime
 
     public sealed class PilotWozLink : IDisposable
     {
-        const int Magic=0x32545043;
+        const int Magic=0x33545043;
         internal const int MaximumPacketBytes=4096;
-        internal const double MaximumPoseAgeSeconds=.3;
+        // Local time since receipt of a valid peer snapshot. This budget
+        // does not apply to hardware tracking, replay sample gaps or RTT.
+        internal const double WarningPoseAgeSeconds=.3;
+        internal const double MaximumPoseAgeSeconds=.5;
         static readonly Encoding StrictUtf8=new UTF8Encoding(false,true);
         readonly MonotonicClock clock;
         readonly PilotPoseEcho participantSends;
+        readonly PilotLiveGaps liveGaps=new PilotLiveGaps();
         long sequence;
         double lastService=-1;
         public double LongestServiceGap {get;private set;}
@@ -127,6 +164,20 @@ namespace AvatarStroop.Runtime
         public string Failure {get;private set;}
         public bool IsOperator {get;private set;}
         public bool Connected {get{return Failure==null&&Room.Complete;}}
+        public string Transport => Room.PilotTransport;
+        public long? ServerRoundTripMilliseconds => Room.RoomReady&&Room.RoundTripMilliseconds>0 ? (long?)Room.RoundTripMilliseconds : null;
+        public double? ApplicationRoundTripSeconds => Connected&&!IsOperator ? participantSends.CurrentRoundTrip(Latest,clock.Now) : null;
+        public double? LastLiveGapSeconds => liveGaps.LastSeconds;
+        public double? MaxLiveGapSeconds => liveGaps.MaxSeconds;
+        public long LiveGapCountOverWarning => liveGaps.OverWarning;
+        public long LiveGapCountOverLimit => liveGaps.OverLimit;
+        static string Milliseconds(double? seconds)
+        {return seconds.HasValue?(seconds.Value*1000).ToString("0.#",CultureInfo.InvariantCulture)+" ms":"--";}
+        public string NetworkSummary => (Transport??"--")+"  /  Server RTT "+Milliseconds(ServerRoundTripMilliseconds/1000.0)+
+            (IsOperator?"":"  /  Echo RTT "+Milliseconds(ApplicationRoundTripSeconds))+
+            "\nLive gap "+Milliseconds(LastLiveGapSeconds)+"  /  Peak "+Milliseconds(MaxLiveGapSeconds)+
+            "  /  Over "+Milliseconds(WarningPoseAgeSeconds)+"  "+LiveGapCountOverWarning+
+            "  /  Over "+Milliseconds(MaximumPoseAgeSeconds)+"  "+LiveGapCountOverLimit;
         public PilotWozLink(string appId,string region,MonotonicClock clock,bool isOperator,string room=null)
         {
             this.clock=clock??throw new ArgumentNullException("clock");IsOperator=isOperator;
@@ -146,12 +197,13 @@ namespace AvatarStroop.Runtime
             if(frame==null)return;
             // A stalled dispatcher may deliver old poses with new callback
             // timestamps. Wait for a new poll before trusting pose again.
-            if(frame.SharePose&&gap>MaximumPoseAgeSeconds)
+            if((frame.SharePose||frame.OperatorReady||frame.CountdownSeconds!=0)&&gap>MaximumPoseAgeSeconds)
             {
                 Latest=null;
                 return;
             }
             if(!IsOperator)participantSends.Match(frame);
+            liveGaps.Observe(Latest,frame);
             Latest=frame;
         }
         public bool Send(PilotPeerFrame frame)
@@ -183,6 +235,7 @@ namespace AvatarStroop.Runtime
                 w.Write(Magic);w.Write(f.Sequence);w.Write(f.SentAt);
                 w.Write(f.StateKey??"");w.Write(f.Task??"");w.Write(f.Phase??"");w.Write(f.Condition??"");
                 w.Write(f.SharePose);w.Write(f.SharePose&&f.HeadValid);w.Write(f.SharePose&&f.EyeValid);
+                w.Write(f.OperatorReady);w.Write(f.CountdownSeconds);
                 if(f.SharePose)
                 {
                     // Invalid values are explicit flags, never stale measurements.
@@ -204,7 +257,8 @@ namespace AvatarStroop.Runtime
                 {
                     if(r.ReadInt32()!=Magic)return false;
                     var p=new PilotPeerFrame{Sequence=r.ReadInt64(),SentAt=r.ReadDouble(),StateKey=ReadText(r,200),Task=ReadText(r,40),Phase=ReadText(r,40),Condition=ReadText(r,40),
-                        SharePose=ReadBool(r),HeadValid=ReadBool(r),EyeValid=ReadBool(r)};
+                        SharePose=ReadBool(r),HeadValid=ReadBool(r),EyeValid=ReadBool(r),
+                        OperatorReady=ReadBool(r),CountdownSeconds=r.ReadByte()};
                     if(!HeaderValid(p))return false;
                     if(p.SharePose)
                     {
@@ -229,6 +283,10 @@ namespace AvatarStroop.Runtime
             if(f.Sequence<0||!Finite(f.SentAt)||f.SentAt<0||!StateKey(f.StateKey)||
                 !EnumName<PilotTask>(f.Task,true)||!EnumName<PilotCondition>(f.Condition,true)||
                 !(f.Phase=="Waiting"||EnumName<PilotPhase>(f.Phase,false)))return false;
+            if(f.OperatorReady&&(String.IsNullOrEmpty(f.Condition)||(f.Phase!="BlockReady"&&f.Phase!="Countdown")||
+                (f.Condition=="Live"&&(!f.SharePose||!f.HeadValid))))return false;
+            if(f.CountdownSeconds!=0&&(f.OperatorReady||f.CountdownSeconds>5||f.Phase!="Countdown"||
+                String.IsNullOrEmpty(f.Condition)))return false;
             return !f.SharePose||f.Condition=="Live"&&SharingPhase(f.Phase);
         }
         static bool EnumName<T>(string value,bool allowEmpty) where T:struct

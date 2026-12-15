@@ -90,7 +90,7 @@ namespace AvatarStroop.Unity
                 "PilotData", study.Configuration.ParticipantId, study.Configuration.SessionId);
             PilotOperator = asOperator;
             PreparePilotView();
-            view.SetPilotNotice("Ready", "Please wait for the researcher to start the headset view.");
+            view.SetPilotNotice("Getting ready", "The classroom opens after pairing.");
             pilotLink = new PilotWozLink(appId, region, sharedClock, asOperator, study?.RoomCode);
             pilotSession = session;
             pilotOutput = output;

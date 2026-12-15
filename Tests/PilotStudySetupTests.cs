@@ -36,8 +36,127 @@ namespace AvatarStroop.Tests
             Check.True(issue != null && issue.Contains(reason), issue ?? "Expected a specific setup error.");
         }
 
+        static void RejectSheet(string path, string id = "P023")
+        {
+            Check.True(!PilotAssignmentSheet.TryFind(path, id, out var draft, out var issue));
+            Check.True(draft == null && !String.IsNullOrWhiteSpace(issue));
+            Check.True(!issue.Contains(id) && !issue.Contains("P023") && !issue.Contains("R99") &&
+                !issue.Contains("secret") && !issue.Contains(Path.GetFileName(path)));
+        }
+
         public static void Register(TestSuite suite)
         {
+            const string header = "participant_id,slot,observer_id,mode,block_seconds," +
+                "InkColour,WordMeaning,SameDirection,OppositeDirection,VisualSearch\n";
+            const string source = "P023,7,R99,SourceLibrary,120,,Live,Live,,Live\n";
+            suite.Run("Only complete anonymous IDs suggest a zero-based enrollment slot", () => {
+                Check.Equal("0", PilotStudySetup.SuggestedSlot("P001"));
+                Check.Equal("22", PilotStudySetup.SuggestedSlot(" p023 "));
+                Check.Equal("998", PilotStudySetup.SuggestedSlot("P999"));
+                foreach (string id in new[] { null, "", "P", "P01", "P000", "P1000", "A023", "P-01" })
+                    Check.Equal("", PilotStudySetup.SuggestedSlot(id));
+            });
+
+            suite.Run("Manual slot overrides survive preview and preparation", () => {
+                var form = new PilotStudySetup {
+                    ParticipantId = "P023", EnrollmentSlot = "43", SourceLibraryOnly = true, RoomCode = Room
+                };
+                Check.Equal("22", PilotStudySetup.SuggestedSlot(form.ParticipantId));
+                Check.True(form.TryPreview(out var preview, out var issue), issue);
+                Check.Equal(43, preview.EnrollmentSlot);
+                Check.True(form.TryPrepare(Frame, out var prepared, out issue), issue);
+                Check.Equal(43, prepared.Configuration.EnrollmentSlot);
+            });
+
+            suite.Run("Assignment lookup creates a fresh draft without a room or implicit slot", () => {
+                string path = Path.GetTempFileName();
+                try
+                {
+                    File.WriteAllText(path, header + source +
+                        "p987,31,R01,Study,75.5,\"素材/ink,1.yoked.csv\",,,clips\\opposite.yoked.csv,\n",
+                        new System.Text.UTF8Encoding(true));
+                    Check.True(PilotAssignmentSheet.TryFind(path, " P987 ", out var study, out var issue), issue);
+                    Check.True(issue == null && study.RoomCode == "" && !study.SourceLibraryOnly);
+                    Check.Equal("P987", study.ParticipantId);
+                    Check.Equal("31", study.EnrollmentSlot);
+                    Check.Equal("75.5", study.BlockSeconds);
+                    Check.True(study.Tasks.SequenceEqual(new[] { true, false, false, true, false }));
+                    string folder = Path.GetDirectoryName(path);
+                    Check.Equal(Path.Combine(folder, "素材", "ink,1.yoked.csv"), study.ClipPaths[0]);
+                    Check.Equal(Path.Combine(folder, "clips", "opposite.yoked.csv"), study.ClipPaths[3]);
+                    study.RoomCode = Room;
+                    Check.True(PilotAssignmentSheet.TryFind(path, "p023", out var live, out issue), issue);
+                    Check.True(live.RoomCode == "" && live.SourceLibraryOnly && live.ObserverId == "R99");
+                    Check.Equal("22", PilotStudySetup.SuggestedSlot(live.ParticipantId));
+                    live.RoomCode = Room;
+                    Check.True(live.TryPrepare(Frame, out var prepared, out issue), issue);
+                    Check.Equal(7, prepared.Configuration.EnrollmentSlot);
+                    Check.True(live.Tasks.SequenceEqual(new[] { false, true, true, false, true }));
+                    Check.True(live.ClipPaths.All(String.IsNullOrEmpty));
+                    RejectSheet(path, "P000");
+                    RejectSheet(path, "P003");
+                }
+                finally { File.Delete(path); }
+            });
+
+            suite.Run("Assignment lookup defers clip access and validation until preparation", () => {
+                string path = Path.GetTempFileName(), clip = path + ".yoked.csv";
+                try
+                {
+                    File.WriteAllText(path, header + "P023,1,R01,Study,1,,,,,\"" + Path.GetFileName(clip) + "\"");
+                    Check.True(PilotAssignmentSheet.TryFind(path, "P023", out var draft, out var issue), issue);
+                    Reject(draft, "room code");
+                    draft.RoomCode = Room;
+                    Reject(draft, "Visual search");
+                    WriteClip(clip, PilotTask.VisualSearch);
+                    Check.True(draft.TryPrepare(Frame, out var study, out issue), issue);
+                    Check.True(study.Clips.ContainsKey(PilotTask.VisualSearch));
+                }
+                finally { File.Delete(clip); File.Delete(path); }
+            });
+
+            suite.Run("Assignment lookup rejects malformed or duplicate rows beyond a valid match", () => {
+                string path = Path.GetTempFileName();
+                try
+                {
+                    foreach (string row in new[] {
+                        " p023 ,2,R01,SourceLibrary,1,Live,,,,", "P999,2,R01,SourceLibrary,1,Live,,,",
+                        "P999,2,R01,SourceLibrary,1,Live,,,,,", "P999,2,R01,SourceLibrary,1,,,,,",
+                        "P999,2,R01,SourceLibrary,1,secret.yoked.csv,,,,", "P999,2,R01,Unknown,1,Live,,,,",
+                        "P999,2,R01,Study,1,\"secret.yoked.csv,,,,", "P999,2,R01,Study,1,\"secret\".yoked.csv,,,,",
+                        "P999,2,R01,Study,1,Live,,,,", "P000,2,R01,SourceLibrary,1,Live,,,,",
+                        "P999,,R01,SourceLibrary,1,Live,,,,", "P999,-2,R01,SourceLibrary,1,Live,,,,",
+                        "P999,2,=R01,SourceLibrary,1,Live,,,,", "P999,2,R01,SourceLibrary,NaN,Live,,,,"
+                    })
+                    {
+                        File.WriteAllText(path, header + source + row);
+                        RejectSheet(path);
+                    }
+                    File.WriteAllText(path, header.Replace("WordMeaning", "VisualSearch") + source);
+                    RejectSheet(path);
+                    File.WriteAllBytes(path, System.Text.Encoding.UTF8.GetBytes(header + source)
+                        .Concat(new byte[] { 0xff }).ToArray());
+                    RejectSheet(path);
+                }
+                finally { File.Delete(path); }
+                RejectSheet(path);
+            });
+
+            suite.Run("Assignment paths stay local to the sheet on Windows and Linux", () => {
+                string path = Path.GetTempFileName();
+                try
+                {
+                    foreach (string prefix in new[] { "../", @"clips\..\", "clips/../", "/", @"\\host\share\",
+                        @"C:\clips\", "C:", "https://host/", "file:", "bad:", "AUX/", "LPT3.", "a./",
+                        "@", "=", "+", "-", "bad\0", "bad\t", "a*/" })
+                    {
+                        File.WriteAllText(path, header + "P023,7,R99,Study,120," + prefix + "secret.yoked.csv,,,,");
+                        RejectSheet(path);
+                    }
+                }
+                finally { File.Delete(path); }
+            });
+
             suite.Run("Study setup identifies the field blocking preparation", () => {
                 var form = new PilotStudySetup { ParticipantId = "P000" };
                 Reject(form, "participant ID");

@@ -10,7 +10,7 @@ namespace AvatarStroop.Unity
 {
     public sealed partial class ViveStroopDevelopmentBootstrap
     {
-        void UpdatePilotSource(PilotPeerFrame peer)
+        void UpdatePilotSource(PilotPeerFrame peer, double admissionTime)
         {
             if (pilotSession.Phase != PilotPhase.Formal)
             {
@@ -28,7 +28,7 @@ namespace AvatarStroop.Unity
                     ShowPilotReplay();
                     break;
                 case PilotCondition.Live:
-                    ShowPilotLive(peer);
+                    ShowPilotLive(peer, admissionTime);
                     break;
                 case PilotCondition.SustainedGaze:
                     Vector3 origin = view.PilotObserverEyePosition;
@@ -93,7 +93,7 @@ namespace AvatarStroop.Unity
             pilotRecorder.RecordObservation(sharedClock.Now, "replay_observation", fields);
         }
 
-        void ShowPilotLive(PilotPeerFrame peer)
+        void ShowPilotLive(PilotPeerFrame peer, double admissionTime)
         {
             // PollPilotParticipant interrupts expired Live poses before rendering.
             if (peer == null) throw new InvalidOperationException("Missing Live source in an active block.");
@@ -117,8 +117,10 @@ namespace AvatarStroop.Unity
                 fields["echo_sent_seconds"] = N(peer.EchoSentAt.Value);
                 fields["application_round_trip_seconds"] = N(peer.ApplicationRoundTripSeconds.Value);
             }
-            fields["pose_age_seconds"] = N(now - peer.ReceivedAt);
-            fields["held_over_150ms"] = (now - peer.ReceivedAt > .15).ToString();
+            // Use the admission instant so rendering and clip I/O do not inflate pose age.
+            fields["pose_age_seconds"] = N(admissionTime - peer.ReceivedAt);
+            fields["held_over_150ms"] = (admissionTime > peer.ReceivedAt + .15).ToString();
+            fields["held_over_300ms"] = (admissionTime > peer.ReceivedAt + PilotWozLink.WarningPoseAgeSeconds).ToString();
             fields["round_trip_ms"] = pilotLink.Room.RoundTripMilliseconds.ToString(CultureInfo.InvariantCulture);
             fields["eye_valid"] = peer.EyeValid.ToString();
             fields["operator_head_valid"] = peer.HeadValid.ToString();
