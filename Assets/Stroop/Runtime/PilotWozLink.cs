@@ -69,6 +69,47 @@ namespace AvatarStroop.Runtime
             Clear(reply);
         }
     }
+    // Each pilot datagram is a complete snapshot, not a state transition or
+    // a delta. Photon can invoke many callbacks within a single Service call.
+    // Validate every packet while it is owned by Photon, keeping only the
+    // newest decoded snapshot. Setup commands use a separate, ordered path.
+    internal sealed class PilotSnapshotInbox
+    {
+        readonly bool isOperator;
+        PilotPeerFrame pending;
+        long highest=-1;
+        double lastReceipt=-1;
+        bool ended;
+        internal long Superseded {get;private set;}
+
+        internal PilotSnapshotInbox(bool isOperator){this.isOperator=isOperator;}
+        internal bool Accept(byte[] bytes,double receipt,out string error)
+        {
+            error=null;
+            if(!WireCodec.Finite(receipt)||receipt<0||receipt<lastReceipt)
+            {error="receipt_clock";return false;}
+            PilotPeerFrame frame;
+            if(bytes==null||!PilotWozLink.TryDecode(bytes,bytes.Length,out frame)||
+                (isOperator&&frame.EchoSequence.HasValue))
+            {error="invalid_pilot_packet";return false;}
+            lastReceipt=receipt;
+            if(ended||frame.Sequence<=highest)return true;
+            highest=frame.Sequence;
+            frame.ReceivedAt=receipt;
+            if(pending!=null)Superseded++;
+            pending=frame;
+            ended=frame.Phase==nameof(PilotPhase.Ended);
+            return true;
+        }
+        internal PilotPeerFrame Take()
+        {
+            var result=pending;
+            pending=null;
+            return result;
+        }
+        internal void Clear(){pending=null;}
+    }
+
     public sealed class PilotWozLink : IDisposable
     {
         const int Magic=0x32545043;
@@ -77,8 +118,10 @@ namespace AvatarStroop.Runtime
         static readonly Encoding StrictUtf8=new UTF8Encoding(false,true);
         readonly MonotonicClock clock;
         readonly PilotPoseEcho participantSends;
-        readonly byte[] buffer=new byte[MaximumPacketBytes];
-        long sequence,lastReceived=-1;
+        long sequence;
+        double lastService=-1;
+        public double LongestServiceGap {get;private set;}
+        public long Superseded => Room.PilotSuperseded;
         public ViveWozPhotonSession Room {get;private set;}
         public PilotPeerFrame Latest {get;private set;}
         public string Failure {get;private set;}
@@ -93,19 +136,23 @@ namespace AvatarStroop.Runtime
         }
         public void Service()
         {
+            double started=clock.Now;
+            double gap=lastService<0?0:started-lastService;
+            lastService=started;
+            if(Connected)LongestServiceGap=Math.Max(LongestServiceGap,gap);
             Room.Service();if(Room.Terminal){Failure=Room.FailureReason;Latest=null;return;}
             if(!Connected)return;
-            for(int i=0;i<64;i++)
+            var frame=Room.ReceivePilot();
+            if(frame==null)return;
+            // A stalled dispatcher may deliver old poses with new callback
+            // timestamps. Wait for a new poll before trusting pose again.
+            if(frame.SharePose&&gap>MaximumPoseAgeSeconds)
             {
-                double received;int length=Room.ReceivePilot(buffer,out received);if(length==0)break;
-                PilotPeerFrame frame;
-                if(!TryDecode(buffer,length,out frame)||IsOperator&&frame.EchoSequence.HasValue)
-                {Failure="Invalid pilot pose packet";Latest=null;Room.Dispose();return;}
-                if(frame.Sequence<=lastReceived)continue;
-                lastReceived=frame.Sequence;frame.ReceivedAt=received;
-                if(!IsOperator)participantSends.Match(frame);
-                Latest=frame;
+                Latest=null;
+                return;
             }
+            if(!IsOperator)participantSends.Match(frame);
+            Latest=frame;
         }
         public bool Send(PilotPeerFrame frame)
         {

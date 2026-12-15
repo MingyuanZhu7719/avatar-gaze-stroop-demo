@@ -22,7 +22,7 @@ rehearsal = load("vive_rehearsal_build", "build-vive-eye-preview.py")
 photon = load("vive_woz_photon_sdk", "photon-sdk.py")
 PILOT_PROTOCOL = "contingency-pilot-v1"
 PILOT_MARKER = "contingency-pilot.enabled"
-PILOT_PRODUCT_VERSION = "3.2.0"
+PILOT_PRODUCT_VERSION = "3.2.1"
 
 
 def recording_options(controlled, legacy, woz, participant, pilot=False):

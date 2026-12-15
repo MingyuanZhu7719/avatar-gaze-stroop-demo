@@ -48,6 +48,42 @@ namespace AvatarStroop.Tests
         }
         static string Milliseconds(double value)
         {return (value*1000).ToString("F1",CultureInfo.InvariantCulture);}
+        static void SetupBacklog(PilotWozLink op,PilotWozLink participant,Action service)
+        {
+            // Simulate a participant whose main thread stalls during XR startup.
+            // Keep the operator pumping while more than 64 reliable statuses
+            // accumulate on the participant's side of the actual cloud link.
+            const int count=96;
+            var last=new PilotPeerFrame();
+            for(int i=0;i<count;i++)
+            {
+                last=new PilotPeerFrame{StateKey="waiting:"+i.ToString(CultureInfo.InvariantCulture),Phase="Waiting"};
+                Require(op.Send(last),"waiting_status_send");
+                op.Service();
+                Require(op.Connected,"operator_setup_burst_"+op.Room.FailureReason);
+                Thread.Sleep(33);
+            }
+            // Give the tail of the burst time to travel before dispatch resumes.
+            Thread.Sleep(300);
+            Until(()=>participant.Latest!=null&&participant.Latest.Sequence==last.Sequence,service,5,"waiting_burst_drain");
+            Require(op.Connected&&participant.Connected,"waiting_burst_disconnected");
+            var status=participant.Latest;
+            PilotPeerFrame pose;
+            Require(status.StateKey==last.StateKey&&status.Phase=="Waiting"&&!status.SharePose&&
+                !status.HeadValid&&!status.EyeValid&&!status.EchoSequence.HasValue&&
+                !participant.TryPose(last.StateKey,.3,out pose),"waiting_burst_stale_pose");
+            Require(participant.Superseded>=64&&participant.LongestServiceGap>2,"insufficient_backlog_coverage");
+            Console.WriteLine("pilot_cloud setup_backlog_sent="+count+" latest_status=1 connected=1 no_pose=1 superseded="+
+                participant.Superseded+" service_gap_ms="+Milliseconds(participant.LongestServiceGap));
+        }
+        static void CheckHeadOnly(string role,PilotWozLink link,MonotonicClock clock,string key)
+        {
+            PilotPeerFrame pose;
+            if(!link.TryPose(key,.3,out pose))
+                throw new InvalidOperationException("head_only_transport_"+role+"_"+
+                    (pose==null?"no_current_snapshot":"age_ms="+Milliseconds(clock.Now-pose.ReceivedAt)));
+            Require(!pose.EyeValid&&pose.EyeDirection.LengthSquared==0,"head_only_eye_not_cleared_"+role);
+        }
         static void Execute()
         {
             string appId=null,region=null,issue;
@@ -75,6 +111,7 @@ namespace AvatarStroop.Tests
                     op.Room.ConfirmPeer();
                     Until(()=>op.Connected&&participant.Connected,service,10,"confirm_peers");
                     Require(!op.Room.OfferAvailable&&!participant.Room.ReadyForOffer,"legacy_setup_exposed");
+                    SetupBacklog(op,participant,service);
 
                     double next=0;string key="synthetic:0:0";bool dropEyes=false;
                     Action exchange=()=>{
@@ -87,7 +124,8 @@ namespace AvatarStroop.Tests
                             Require(op.Send(o)&&participant.Send(p),"live_send");
                         }
                     };
-                    Until(()=>op.Latest!=null&&participant.Latest!=null,exchange,10,"first_bidirectional_pose");
+                    Until(()=>op.Latest!=null&&op.Latest.SharePose&&participant.Latest!=null&&participant.Latest.SharePose,
+                        exchange,10,"first_bidirectional_pose");
                     PilotPeerFrame pose;
                     Require(op.TryPose(key,.3,out pose)&&participant.TryPose(key,.3,out pose),"initial_pose_not_current");
                     Require(!op.TryPose("wrong:task:epoch",.3,out pose)&&!participant.TryPose("wrong:task:epoch",.3,out pose),"state_key_not_isolated");
@@ -98,7 +136,10 @@ namespace AvatarStroop.Tests
                     {
                         exchange();double now=pc.Now;maxLoop=Math.Max(maxLoop,now-previous);previous=now;
                         var of=op.Latest;var pf=participant.Latest;
-                        Require(of!=null&&pf!=null&&of.SharePose&&pf.SharePose&&of.EyeValid&&pf.EyeValid,"live_flags");
+                        if(of==null||pf==null||!of.SharePose||!pf.SharePose||!of.EyeValid||!pf.EyeValid)
+                            throw new InvalidOperationException("live_flags operator_snapshot="+(of!=null)+
+                                " participant_snapshot="+(pf!=null)+" max_local_loop_ms="+Milliseconds(maxLoop)+
+                                " max_operator_service_gap_ms="+Milliseconds(op.LongestServiceGap));
                         Require(of.Position.Y==1.6&&pf.EyeDirection.Z==1,"live_payload_changed");
                         if(pf.ApplicationRoundTripSeconds.HasValue&&pf.EchoSequence.Value>echo)
                         {
@@ -122,17 +163,17 @@ namespace AvatarStroop.Tests
                     delays.Sort();
                     Console.WriteLine("pilot_cloud matched_echoes="+delays.Count+" application_rtt_median_ms="+Milliseconds(delays[delays.Count/2]));
                     dropEyes=true;
-                    Until(()=>!op.Latest.EyeValid&&!participant.Latest.EyeValid,exchange,5,"eye_loss");
+                    Until(()=>op.Latest!=null&&participant.Latest!=null&&!op.Latest.EyeValid&&!participant.Latest.EyeValid,exchange,5,"eye_loss");
                     var gap=Stopwatch.StartNew();
                     while(gap.Elapsed.TotalSeconds<1.5)
                     {
                         exchange();
-                        Require(op.TryPose(key,.3,out pose)&&!pose.EyeValid&&pose.EyeDirection.LengthSquared==0&&
-                            participant.TryPose(key,.3,out pose)&&!pose.EyeValid&&pose.EyeDirection.LengthSquared==0,"head_only_transport");
+                        CheckHeadOnly("operator",op,oc,key);
+                        CheckHeadOnly("participant",participant,pc,key);
                         Thread.Sleep(5);
                     }
                     dropEyes=false;
-                    Until(()=>op.Latest.EyeValid&&participant.Latest.EyeValid,exchange,5,"gaze_recovery");
+                    Until(()=>op.Latest!=null&&participant.Latest!=null&&op.Latest.EyeValid&&participant.Latest.EyeValid,exchange,5,"gaze_recovery");
                     Console.WriteLine("pilot_cloud head_only_1500ms=1 recovered=1");
 
                     Require(op.Send(Frame(key,false,"NoAvatar"))&&participant.Send(Frame(key,false,"NoAvatar")),"status_send");

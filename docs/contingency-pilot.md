@@ -1,6 +1,6 @@
-# Vive-Study Contingency Pilot 3.2.0
+# Vive-Study Contingency Pilot 3.2.1
 
-3.2.0 更新了 Live 眼动异常处理、双向计时、题单和分析规则。保留 `contingency-pilot-v1` 标记和 CSV 表头，用 `live_eye_policy`、`stimulus_version` 和 `rt_basis` 区分新旧记录。两台电脑均使用 3.2.0。旧 A/B/C/D 数据仍按原方案分析。双机 Vive 验收、眼睛／脸部 AOI 精度与最终研究方案仍待完成。
+3.2.1 修复了配对后集中收到等待状态包触发 `packet_backlog` 断线的问题。两台电脑均使用 3.2.1，特别注意更新 Participant。保留 3.2.0 的实验规则、`contingency-pilot-v1` 标记和 CSV 表头。旧 A/B/C/D 数据仍按原方案分析。双机 Vive 验收、眼睛／脸部 AOI 精度与最终研究方案仍待完成。
 
 **第一次使用且还没有重播素材时，先选 Source library。** 已按参与者和任务分配好素材后，选 Study 运行四条件实验。两种模式都需要研究者和参与者两台电脑。
 
@@ -49,6 +49,8 @@ Live 使用研究者当前头姿和眼方向。Yoked 使用另一位独立素材
 4. 会话结束后，等参与者电脑 CSV 写入状态变为 **Closed**，再点 **Open CSV**。文件位于该包 `UnityPlayer/PilotData/<participant>/<session>/`。仍需检查完整性和数据质量。
 
 Photon 应用版本更新为 `avatar-contingency-pilot-2`，无法与 3.1 或更早版本配对。私有 `photon-woz.local.json` 随本地包复制，不进入 Git。
+
+启动头显时可暂时停顿。等待状态约每秒发送 10 次，Live 姿态仍以每秒最多约 30 次更新，阶段变化立即发送。每次处理 Photon 消息时会逐条检查并保留序号最新的完整状态，结束信号优先。配对和确认消息仍按顺序处理。若本地两次网络处理间隔超过 300 ms，该批次的姿态不能恢复过期的追踪。Details 里的 Superseded updates 是被同批更新取代的状态数，不能当作网络丢包数。Longest local service gap 是配对后本机处理网络的最大间隔。
 
 ## 素材库
 

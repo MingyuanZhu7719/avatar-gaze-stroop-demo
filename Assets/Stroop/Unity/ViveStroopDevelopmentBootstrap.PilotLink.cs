@@ -76,7 +76,9 @@ namespace AvatarStroop.Unity
             if (pilotLink == null || !pilotLink.Connected) return;
             string state = key + "/" + phase + "/" + share;
             if (sharedClock.Now < pilotNextSend && state == pilotLastState) return;
-            pilotNextSend = sharedClock.Now + 1.0 / 30;
+            // Status has no pose. Keep the heartbeat below its 300 ms lease,
+            // but avoid sending 30 identical waiting packets per second.
+            pilotNextSend = sharedClock.Now + (share ? 1.0 / 30 : .1);
             pilotLastState = state;
             var frame = new PilotPeerFrame
             {

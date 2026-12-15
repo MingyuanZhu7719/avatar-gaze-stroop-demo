@@ -24,6 +24,8 @@ namespace AvatarStroop.Runtime
         readonly Callbacks callbacks;
         readonly string nonce=Guid.NewGuid().ToString("N");
         readonly ViveWozPhotonInbox inbox=new ViveWozPhotonInbox();
+        readonly PilotSnapshotInbox pilotInbox;
+        internal long PilotSuperseded => pilotInbox?.Superseded??0;
         string remoteNonce,remoteClock,offer,offerHash,claimedHash,claimedEpoch;
         int peerActor,localActor;
         bool terminal,disposed,joined,helloReceived,confirmed,confirmSent,offerPublished,offerTaken,channelClaimed,channelStarted,channelClosed;
@@ -65,6 +67,7 @@ namespace AvatarStroop.Runtime
             region=region.Trim().ToLowerInvariant();if(region.Length>16)throw new ArgumentException("Invalid Photon region.");
             foreach(char c in region)if(c<'a'||c>'z')throw new ArgumentException("Invalid Photon region.");
             this.clock=clock;this.participant=participant;this.pilot=pilot;RoomCode=code;Region=region;
+            if(pilot)pilotInbox=new PilotSnapshotInbox(!participant);
             if(!participant)OperatorClockId=clock.ClockId;
             setupStarted=Now;Status="Connecting to Photon Cloud...";
             client=new RealtimeClient();callbacks=new Callbacks(this);client.AddCallbackTarget(callbacks);
@@ -163,8 +166,8 @@ namespace AvatarStroop.Runtime
         // No legacy task offer/answer content is transmitted on this channel.
         internal bool SendPilot(byte[] bytes)
         {Owner();return pilot&&Complete&&bytes!=null&&bytes.Length>0&&bytes.Length<=PilotWozLink.MaximumPacketBytes&&Send(Datagram,(byte[])bytes.Clone());}
-        internal int ReceivePilot(byte[] bytes,out double received)
-        {Owner();received=0;return pilot&&Complete&&inbox.Count>0?inbox.Receive(bytes,out received):0;}
+        internal PilotPeerFrame ReceivePilot()
+        {Owner();return pilot&&Complete?pilotInbox.Take():null;}
         void Event(EventData value)
         {
             Owner();if(Terminal||value==null)return;
@@ -175,7 +178,11 @@ namespace AvatarStroop.Runtime
             {
                 if(channelClosed)return;
                 if(!channelClaimed||!confirmed){Fail("packet_before_pairing");return;}
-                string error;if(!inbox.Enqueue(value.Sender,value.CustomData as byte[],received,out error))Fail(error);return;
+                string error;
+                bool ok=pilot?pilotInbox.Accept(value.CustomData as byte[],received,out error):
+                    inbox.Enqueue(value.Sender,value.CustomData as byte[],received,out error);
+                if(!ok)Fail(error);
+                return;
             }
             if(value.Code<Hello||value.Code>ParticipantStart)return;
             string[] fields=value.CustomData as string[];
@@ -244,7 +251,7 @@ namespace AvatarStroop.Runtime
         void Fail(string reason)
         {
             if(terminal||disposed)return;terminal=true;FailureReason=reason;Status="Photon connection stopped: "+reason;
-            offer=null;offerHash=null;claimedHash=null;inbox.Clear();
+            offer=null;offerHash=null;claimedHash=null;inbox.Clear();pilotInbox?.Clear();
             if(client!=null)try{Flush();client.Disconnect();}catch{}
         }
         public void Dispose()

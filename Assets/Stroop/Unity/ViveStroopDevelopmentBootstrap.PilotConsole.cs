@@ -36,6 +36,9 @@ namespace AvatarStroop.Unity
             s.PeerJoined = room?.PeerConnected == true;
             s.Connected = pilotLink?.Connected == true;
             s.RoomInfo = room?.Status ?? "Disconnected";
+            if (pilotLink != null && (s.Connected || s.Ended))
+                s.RoomInfo += "\nNetwork     Superseded updates: " + pilotLink.Superseded +
+                    "   /   Longest local service gap: " + Math.Round(pilotLink.LongestServiceGap * 1000) + " ms";
             s.CanRetry = CanReturnToPilotSetup;
             s.ViewRunning = rig.ViewRunning;
             s.HeadReady = rig.HeadReady;

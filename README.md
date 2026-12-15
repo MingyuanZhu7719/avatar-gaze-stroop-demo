@@ -1,6 +1,6 @@
 # Avatar gaze and Stroop demo
 
-The [Vive-Study contingency pilot 3.2.0](docs/contingency-pilot.md) uses one package for both PCs. The Operator creates a room. The Participant station guides the researcher through task selection, replay assignment and a review of the actual counterbalanced order. Each selected task has four timed conditions in Study mode (Live, Yoked, sustained gaze and no avatar). Source library mode collects independent Live recordings. The update preserves the `contingency-pilot-v1` protocol and CSV format. Build with `--contingency-pilot`. Protocol approval and two-PC headset acceptance remain pending. [Reuse notes](docs/legacy-code-reuse.md) document the supplied Vive projects and retained components.
+The [Vive-Study contingency pilot 3.2.1](docs/contingency-pilot.md) uses one package for both PCs. The Operator creates a room. The Participant station guides the researcher through task selection, replay assignment and a review of the actual counterbalanced order. Each selected task has four timed conditions in Study mode (Live, Yoked, sustained gaze and no avatar). Source library mode collects independent Live recordings. The update preserves the `contingency-pilot-v1` protocol and CSV format. Build with `--contingency-pilot`. Protocol approval and two-PC headset acceptance remain pending. [Reuse notes](docs/legacy-code-reuse.md) document the supplied Vive projects and retained components.
 
 Unity development software for a VR Stroop task with automatic or live operator-controlled avatar gaze, participant-local eye tracking, and post-block ratings.
 
@@ -30,9 +30,9 @@ The [experiment design](docs/experiment-design.md) defines the research baseline
 
 ## Run a VIVE package
 
-### Vive-Study contingency pilot 3.2.0
+### Vive-Study contingency pilot 3.2.1
 
-Use matching 3.2.0 clients for the new Photon timing channel. Both eye streams must be ready at Live admission. If a signal drops during the task, that avatar uses its head direction until recovery. A continuous gap of at least one second flags the original block for descriptive analysis only and prevents publishing its replay. The analyzer pairs Live and Yoked within each session, exports a block audit and provides exploratory gaze and timing reports.
+Use matching 3.2.1 clients on both PCs. This patch prevents bursts of waiting updates during headset startup from overflowing the pilot receive queue. Both eye streams must be ready at Live admission. If a signal drops during the task, that avatar uses its head direction until recovery. A continuous gap of at least one second flags the original block for descriptive analysis only and prevents publishing its replay. The analyzer pairs Live and Yoked within each session, exports a block audit and provides exploratory gaze and timing reports.
 
 1. Launch `AvatarStroopViveEyePreview.exe` from matching complete packages on both PCs. Use **Eye tools** before setup if you need to check tracking.
 2. On **Operator**, select **Create room**. On **Participant**, select **Set up session**. Enter the anonymous ID, enrollment slot and observer ID. Select the session type and one or more of the five tasks.

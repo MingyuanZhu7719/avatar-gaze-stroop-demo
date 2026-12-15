@@ -147,6 +147,84 @@ namespace AvatarStroop.Tests
                 Check.Equal("avatar-woz-photon-3",legacy.AppVersion);Check.Equal("avatar-contingency-pilot-2",pilot.AppVersion);
                 Check.Equal(Photon.Client.ConnectionProtocol.WebSocketSecure,pilot.Protocol);Check.True(!pilot.EnableProtocolFallback);
             });
+            suite.Run("Pilot snapshot burst keeps only the newest validated waiting status",()=>{
+                var inbox=new PilotSnapshotInbox(false);string error;
+                Check.True(inbox.Take()==null);
+                for(int i=0;i<512;i++)
+                {
+                    var status=new PilotPeerFrame{Sequence=i,SentAt=i,StateKey="waiting:"+i,Phase="Waiting"};
+                    Check.True(inbox.Accept(PilotWozLink.Encode(status),1000+i,out error));
+                }
+                Check.Equal(511L,inbox.Superseded);
+                var latest=inbox.Take();
+                Check.Equal(511L,latest.Sequence);Check.Equal("waiting:511",latest.StateKey);
+                Check.Near(1511,latest.ReceivedAt);Check.True(!latest.SharePose&&inbox.Take()==null);
+            });
+            suite.Run("Pilot snapshots ignore duplicates and older sequences without extending pose freshness",()=>{
+                var inbox=new PilotSnapshotInbox(true);string error;
+                var fresh=Frame();fresh.Sequence=3;
+                var duplicate=PilotWozLink.Encode(fresh);var old=PilotWozLink.Encode(Frame());
+                Check.True(inbox.Accept(duplicate,20,out error));
+                Check.True(inbox.Accept(old,20.1,out error)&&inbox.Accept(duplicate,20.2,out error));
+                var latest=inbox.Take();
+                Check.Equal(3L,latest.Sequence);Check.Near(20,latest.ReceivedAt);
+                Check.True(!PilotWozLink.PoseCurrent(latest,fresh.StateKey,20.31,.3));
+                Check.True(inbox.Accept(duplicate,21,out error)&&inbox.Accept(old,22,out error));
+                Check.True(inbox.Take()==null);
+                fresh.Sequence++;
+                Check.True(inbox.Accept(PilotWozLink.Encode(fresh),23,out error));
+                Check.Equal(4L,inbox.Take().Sequence);Check.Equal(0L,inbox.Superseded);
+            });
+            suite.Run("Pilot snapshots replace an unconsumed pose with a nonsharing status and clear pending state",()=>{
+                var inbox=new PilotSnapshotInbox(true);string error;
+                var status=Frame();status.Sequence=2;status.SharePose=false;status.Condition="NoAvatar";
+                Check.True(inbox.Accept(PilotWozLink.Encode(Frame()),20,out error));
+                Check.True(inbox.Accept(PilotWozLink.Encode(status),20.01,out error));
+                var hidden=inbox.Take();
+                Check.True(!hidden.SharePose&&!hidden.HeadValid&&!hidden.EyeValid);
+                Check.Equal("NoAvatar",hidden.Condition);Check.Near(0,hidden.Position.LengthSquared);
+                Check.Equal(1L,inbox.Superseded);
+                var next=Frame();next.Sequence=3;
+                Check.True(inbox.Accept(PilotWozLink.Encode(next),21,out error));
+                inbox.Clear();Check.True(inbox.Take()==null);
+            });
+            suite.Run("Pilot Ended snapshot cannot be displaced or revived by later Live poses",()=>{
+                var inbox=new PilotSnapshotInbox(true);string error;
+                var end=new PilotPeerFrame{StateKey="pilot-session:2:7",Sequence=2,Phase="Ended"};
+                Check.True(inbox.Accept(PilotWozLink.Encode(Frame()),20,out error));
+                Check.True(inbox.Accept(PilotWozLink.Encode(end),21,out error));
+                var late=Frame();late.Sequence=3;
+                Check.True(inbox.Accept(PilotWozLink.Encode(late),22,out error));
+                var terminal=inbox.Take();
+                Check.Equal("Ended",terminal.Phase);Check.True(!terminal.SharePose);
+                Check.Equal(1L,inbox.Superseded);
+                late.Sequence=4;Check.True(inbox.Accept(PilotWozLink.Encode(late),23,out error));
+                Check.True(inbox.Take()==null);
+            });
+            suite.Run("Pilot snapshots validate all packets even when a newer sequence is pending",()=>{
+                string error;
+                foreach(var bytes in new[]{null,new byte[0],new byte[PilotWozLink.MaximumPacketBytes+1],
+                    Raw(x:Double.NaN),Raw(share:2),Raw(echo:1,sequence:-1),Raw(echo:1)})
+                {
+                    var inbox=new PilotSnapshotInbox(true);var newer=Frame();newer.Sequence=5;
+                    Check.True(inbox.Accept(PilotWozLink.Encode(newer),20,out error));
+                    Check.True(!inbox.Accept(bytes,21,out error));
+                    Check.Equal("invalid_pilot_packet",error);
+                }
+                var participant=new PilotSnapshotInbox(false);
+                Check.True(participant.Accept(Raw(echo:1),20,out error));
+                Check.Equal(0L,participant.Take().EchoSequence.Value);
+            });
+            suite.Run("Pilot snapshots reject nonfinite, negative and regressing receipt times",()=>{
+                string error;var bytes=PilotWozLink.Encode(Frame());
+                foreach(double receipt in new[]{Double.NaN,Double.NegativeInfinity,Double.PositiveInfinity,-1d})
+                    Check.True(!new PilotSnapshotInbox(false).Accept(bytes,receipt,out error));
+                var inbox=new PilotSnapshotInbox(false);
+                Check.True(inbox.Accept(bytes,20,out error));inbox.Take();
+                var next=Frame();next.Sequence=2;
+                Check.True(!inbox.Accept(PilotWozLink.Encode(next),19.9,out error));
+                Check.Equal("receipt_clock",error);
+            });
             suite.Run("Pilot datagrams cannot leave or enter before peer confirmation completes",()=>{
                 // An uninitialized test instance starts no Photon client/network.
                 // Exercise the actual closed channel gates, without a public receipt injector.
@@ -154,7 +232,7 @@ namespace AvatarStroop.Tests
                 typeof(ViveWozPhotonSession).GetField("thread",BindingFlags.Instance|BindingFlags.NonPublic).SetValue(session,Thread.CurrentThread);
                 typeof(ViveWozPhotonSession).GetField("pilot",BindingFlags.Instance|BindingFlags.NonPublic).SetValue(session,true);
                 Check.True(!session.PeerConfirmed&&!session.Complete);Check.True(!session.SendPilot(PilotWozLink.Encode(Frame())));
-                double received;Check.Equal(0,session.ReceivePilot(new byte[4096],out received));Check.Equal(0.0,received);
+                Check.True(session.ReceivePilot()==null);
                 Check.True(!session.ReadyForOffer&&!session.OfferAvailable);
             });
         }
