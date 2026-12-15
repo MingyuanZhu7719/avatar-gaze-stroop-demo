@@ -126,6 +126,7 @@ namespace AvatarStroop.Runtime
         internal readonly HashSet<string> SourceClocks = new HashSet<string>();
         internal readonly HashSet<object> SkippedEchoes = new HashSet<object>();
         internal int Rows, SkippedPhase, MissingEcho, MissingClock;
+        internal int NetworkHoldRows, UnknownHoldRows;
         internal readonly Hold[] Holds = { new Hold(150), new Hold(300), new Hold(500) };
         internal readonly Signal Participant = new Signal(), Operator = new Signal(), Joint = new Signal();
         internal readonly List<double> ServerMs = new List<double>(), PoseAge = new List<double>();
@@ -147,6 +148,13 @@ namespace AvatarStroop.Runtime
             Rows++;
             var p = Boolean(Get(f, "participant_eye_valid"));
             var o = Boolean(Get(f, "operator_eye_valid")) ?? Boolean(Get(f, "eye_valid"));
+            var held = Boolean(Get(f, "network_hold"));
+            if (!held.HasValue) UnknownHoldRows++;
+            if (held == true)
+            {
+                NetworkHoldRows++;
+                o = false;
+            }
             Participant.Add(p);
             Operator.Add(o);
             Joint.Add(p & o);
@@ -175,7 +183,10 @@ namespace AvatarStroop.Runtime
             });
             Holds[0].Observe(clock, source, time, age, Boolean(Get(f, "held_over_150ms")));
             Holds[1].Observe(clock, source, time, age, Boolean(Get(f, "held_over_300ms")));
-            Holds[2].Observe(clock, source, time, age, null);
+            Holds[2].Observe(clock, source, time, age, Boolean(Get(f, "held_over_500ms")));
+            // The recorded source times describe the retained head, not a
+            // new network reply. Keep provenance but never replay its echo.
+            if (held == true) return;
             string seq = Sequence(Get(f, "echo_sequence"));
             if (Get(f, "source_phase") != "Formal")
             {

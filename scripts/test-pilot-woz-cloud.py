@@ -3,7 +3,7 @@
 
 Uses the installed pinned Photon SDK and a private local configuration. No
 headset, eye provider, participant data or recorded trajectories are used.
-The 500 ms limit measures local time since pose receipt. RTT is reported separately.
+The probe forces delayed countdown and Live updates. It verifies continued input and recovery while reporting receipt age separately from RTT.
 Never called by default CI. Requires internet and two free Photon peer slots.
 """
 import argparse

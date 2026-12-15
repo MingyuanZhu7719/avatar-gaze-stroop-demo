@@ -20,8 +20,11 @@ namespace AvatarStroop.Unity
             {
                 { "task_recording", "true" }, { "formal_eye_recording", "true" },
                 { "live_head_eye_cloud_sharing", "true" },
+                { "live_stimulus_cloud_sharing", PilotConfiguration.OperatorPromptPolicy },
+                { "scene_version", WorldSpaceExperimentView.PilotSceneVersion },
+                { "tracking_frame", WorldSpaceExperimentView.GeometryVersion },
                 { "task_choice_poll_seconds", N(pilotTaskChoiceTime) }, { "eye_choice_poll_seconds", N(now) },
-                { "prompt_version", "pilot-software-choices-v1" }, { "scope", "software_choices_not_ethics_consent" }
+                { "prompt_version", "pilot-software-choices-v2" }, { "scope", "software_choices_not_ethics_consent" }
             });
             foreach (var assigned in pilotClips)
             {
@@ -95,7 +98,7 @@ namespace AvatarStroop.Unity
             if (pilotRecorder != null)
                 pilotRecorder.RequestComplete(recorded && pilotRecorder.Failure == null ? pilotSession.EndReason : "RecordingFailed");
             if (pilotLink != null && pilotSession != null && pilotConsent >= 2)
-                SendPilotPose(false, PilotBlockAdmission.StateKey(pilotSession), pilotSession.Task.ToString(), "Ended", "");
+                SendPilotPose(false, PilotBlockAdmission.StateKey(pilotSession), "", "Ended", "");
         }
 
         void ClosePilot()

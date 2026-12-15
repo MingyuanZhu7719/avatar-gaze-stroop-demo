@@ -22,7 +22,7 @@ rehearsal = load("vive_rehearsal_build", "build-vive-eye-preview.py")
 photon = load("vive_woz_photon_sdk", "photon-sdk.py")
 PILOT_PROTOCOL = "contingency-pilot-v1"
 PILOT_MARKER = "contingency-pilot.enabled"
-PILOT_PRODUCT_VERSION = "3.5.0"
+PILOT_PRODUCT_VERSION = "3.6.0"
 
 
 def recording_options(controlled, legacy, woz, participant, pilot=False):
@@ -95,7 +95,8 @@ def recording_manifest(controlled=False, legacy=False, woz=False, participant=Fa
                       available_tasks=["InkColour", "WordMeaning", "SameDirection", "OppositeDirection", "VisualSearch"],
                       available_conditions=["Live", "Yoked", "SustainedGaze", "NoAvatar"],
                       recording_scope="explicit participant choices; local pilot CSV plus optional source trajectories; no legacy A/B/C/D relabeling",
-                      woz_observer_task_visibility="hidden",
+                      woz_observer_task_visibility="formal_live_only",
+                      avatar_model="MetaPerson-5", pilot_scene="seminar-room-1-metaperson-5",
                       eye_recording_policy="formal_windows_only_no_tutorial_or_exam",
                       protocol_frozen=False, hardware_validated=False, network_default=False,
                       coverage_scope="pilot implementation; physical two-PC/headset acceptance and fine eye accuracy remain unverified")
@@ -139,9 +140,13 @@ def start_here_text(controlled=False, legacy=False, guide="", woz=False, partici
                 "   Eye recording is limited to formal windows. After passing the exam or finishing a rest, press and release Trigger in the headset.\n"
                 "   Both headsets must be tracked and focused. Release all buttons. The five-second countdown starts automatically\n"
                 "   when both sides are ready. Restoring a lost headset or controller starts a fresh countdown.\n"
+                "   The operator sees the current task on the board only during a formal Live block. Turn towards the board to see it.\n"
+                "   No answers, results, controller selections or questionnaire responses are shared. Do not give cues.\n"
                 "   Start Live with both gaze signals ready. During Live, eye loss uses head direction and answers continue.\n"
                 "   A gap of 1 s or longer marks the block as degraded. Keep its CSV separate from primary comparisons and do not use its clip.\n"
-                "   Network updates older than 300 ms are flagged. A valid Live pose can be held for up to 500 ms after receipt.\n"
+                "   The Operator headset shows Participant and Operator readiness and mirrors the countdown.\n"
+                "   Network gaps do not stop Live. After 500 ms the last head pose is held without measured gaze.\n"
+                "   A delayed countdown waits for a current reply. Actual room loss and tracking faults remain separate.\n"
                 "8. Use Details to check status. Withdraw stops the session and preserves existing partial data.\n"
                 "   Wait for the CSV writer to show Closed, then select Open CSV on the Participant PC.\n\n"
                 "9. In the offline analyzer, select one closed pilot CSV per session. Optionally select the associated .yoked.csv files.\n"

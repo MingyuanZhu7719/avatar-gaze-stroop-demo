@@ -19,7 +19,7 @@ namespace AvatarStroop.Runtime
         readonly MonotonicClock clock;
         readonly bool participant;
         readonly bool pilot;
-        const string PilotVersion="avatar-contingency-pilot-4";
+        const string PilotVersion="avatar-contingency-pilot-6";
         readonly RealtimeClient client;
         readonly Callbacks callbacks;
         readonly string nonce=Guid.NewGuid().ToString("N");

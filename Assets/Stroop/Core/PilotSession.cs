@@ -82,6 +82,7 @@ namespace AvatarStroop.Core
             Emit("session_created","task_order",String.Join("/",configuration.Tasks),"condition_orders",String.Join(";",orders),
                 "list_orders",String.Join(";",lists),"seed",configuration.Seed.ToString(CultureInfo.InvariantCulture),
                 "allocation_version",PilotConfiguration.AllocationVersion,"stimulus_version",PilotConfiguration.StimulusVersion,
+                "presentation_version",PilotConfiguration.PresentationVersion,"operator_prompt_policy",PilotConfiguration.OperatorPromptPolicy,
                 "block_seconds",N(configuration.BlockSeconds),
                 "countdown_seconds",N(configuration.CountdownSeconds),"minimum_rest_seconds",N(configuration.MinimumRestSeconds),
                 "show_hints",B(configuration.ShowHints),"show_pad_colours",B(configuration.ShowPadColours),

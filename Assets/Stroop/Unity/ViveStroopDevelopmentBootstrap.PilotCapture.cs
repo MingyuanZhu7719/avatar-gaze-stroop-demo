@@ -44,6 +44,8 @@ namespace AvatarStroop.Unity
             fields["render_stereo_eye"] = pass;
             fields["participant_eye_valid"] = pilotEyeValid ? "true" : "false";
             fields["live_eye_fallback"] = pilotSession.LiveEyeFallback ? "true" : "false";
+            if (pilotSession.Condition == PilotCondition.Live && pilotSession.Phase == PilotPhase.Formal)
+                fields["network_hold"] = pilotAdmission.LinkDelayed ? "true" : "false";
             fields["live_degraded"] = pilotSession.LiveDegraded ? "true" : "false";
             fields["ray_origin_basis"] = "headset_centre_approximation_not_anatomical_eye_origin";
             pilotRenderGate.Commit(frame, pilotRecorder.RecordObservation(sharedClock.Now, "gaze_aoi", fields));

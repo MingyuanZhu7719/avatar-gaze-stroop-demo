@@ -9,6 +9,7 @@ namespace AvatarStroop.Unity
     public sealed partial class ViveStroopDevelopmentBootstrap
     {
         readonly PilotPeerStatus pilotPeerStatus = new PilotPeerStatus();
+        PilotPrompt pilotLastPrompt;
 
         // Status frames may describe non-Live phases, but only a fresh,
         // matching Live frame is allowed to drive a head or gaze.
@@ -29,7 +30,7 @@ namespace AvatarStroop.Unity
                 if (remote == null || !remote.SharePose || pilotClosed || pilotLink == null) return false;
                 string key = PilotOperator ? remote.StateKey : pilotStateKey;
                 PilotPeerFrame peer;
-                return pilotLink.TryPose(key, PilotWozLink.MaximumPoseAgeSeconds, out peer);
+                return pilotLink.TryPose(key, PilotWozLink.DelayedPoseSeconds, out peer);
             }
         }
 
@@ -43,6 +44,11 @@ namespace AvatarStroop.Unity
             FinishPilot();
         }
 
+        PilotReadiness PilotEquipment(bool ready)
+        {
+            return PilotReadinessRules.Equipment(ready || rig.HeadReady, ready, pilotRun.ExitPending);
+        }
+
         void PollPilotOperator(bool ready)
         {
             view.SetPilotNotice(null, null);
@@ -51,9 +57,8 @@ namespace AvatarStroop.Unity
             bool acknowledge = PilotBlockAdmission.CanAcknowledge(remote, ready && !pilotRun.ExitPending);
             SendPilotPose(share && ready, remote == null ? "waiting" : remote.StateKey, "",
                 remote == null ? "Waiting" : remote.Phase, remote == null ? "" : remote.Condition, acknowledge);
-            // If the remote pose has expired, the HUD must not say the participant is visible.
-            view.PilotOperatorGazeReady = pilotEyeValid;
-            view.SetPilotOperatorState(remote);
+            var local = PilotReadinessRules.Operator(remote, PilotEquipment(ready), pilotEyeValid);
+            view.SetPilotOperatorState(remote, local, remote == null && pilotPeerStatus.HasReceived);
             if (share) view.ApplyPilotAvatar(remote.Position, remote.HeadRotation, remote.EyeDirection,
                 remote.HeadValid, remote.EyeValid, true);
             else HidePilotAvatar();
@@ -65,18 +70,33 @@ namespace AvatarStroop.Unity
             var phase = pilotSession.Phase;
             bool live = pilotSession.Condition == PilotCondition.Live &&
                 (phase == PilotPhase.BlockReady || phase == PilotPhase.Countdown || phase == PilotPhase.Formal);
-            SendPilotPose(live && ready, pilotStateKey, pilotSession.Task.ToString(),
+            bool release = pilotController != null && (pilotController.NeutralPending ||
+                (PilotControllerReady && (pilotController.TriggerHeld || pilotController.MenuHeld || pilotController.Trackpad.Pressed)));
+            var readiness = PilotReadinessRules.Participant(pilotSession, PilotEquipment(ready), PilotControllerReady,
+                release, pilotEyeValid);
+            bool delayed = pilotAdmission.LinkDelayed && (phase == PilotPhase.BlockReady ||
+                pilotSession.IsBlockCountdown || phase == PilotPhase.Formal && live);
+            bool showingLive = live && ready && phase == PilotPhase.Formal && !pilotRun.ExitPending;
+            var prompt = showingLive
+                ? PilotPrompt.Capture(pilotSession, view.PilotTargetVisible, view.PilotTrialVisible) : null;
+            SendPilotPose(live && ready, pilotStateKey, showingLive ? pilotSession.Task.ToString() : "",
                 phase.ToString(), pilotSession.Condition.ToString(), false,
-                pilotSession.IsBlockCountdown ? (byte)Math.Max(1, Math.Ceiling(pilotSession.CountdownRemaining)) : (byte)0);
+                pilotSession.IsBlockCountdown ? (byte)Math.Max(1, Math.Ceiling(pilotSession.CountdownRemaining)) : (byte)0,
+                readiness, delayed, prompt);
         }
 
         void SendPilotPose(bool share, string key, string task, string phase, string condition,
-            bool operatorReady = false, byte countdown = 0)
+            bool operatorReady = false, byte countdown = 0,
+            PilotReadiness participantReadiness = PilotReadiness.Unknown, bool participantLinkDelayed = false,
+            PilotPrompt prompt = null)
         {
             if (pilotLink == null || !pilotLink.Connected) return;
-            string state = key + "/" + phase + "/" + share + "/" + operatorReady + "/" + countdown;
-            if (sharedClock.Now < pilotNextSend && state == pilotLastState) return;
-            // Both directions renew the short readiness lease. Idle setup
+            string state = key + "/" + phase + "/" + share + "/" + operatorReady + "/" + countdown +
+                "/" + participantReadiness + "/" + participantLinkDelayed;
+            bool samePrompt = prompt == null ? pilotLastPrompt == null : prompt.SameDisplay(pilotLastPrompt);
+            if (sharedClock.Now < pilotNextSend && state == pilotLastState && samePrompt) return;
+            pilotLastPrompt = prompt;
+            // Both directions refresh readiness. Idle setup
             // traffic remains throttled, including while the headset starts.
             bool preparing = phase == nameof(PilotPhase.BlockReady) ||
                 (phase == nameof(PilotPhase.Countdown) && !String.IsNullOrEmpty(condition));
@@ -85,7 +105,8 @@ namespace AvatarStroop.Unity
             var frame = new PilotPeerFrame
             {
                 StateKey = key, Task = task, Phase = phase, Condition = condition, SharePose = share,
-                OperatorReady = operatorReady, CountdownSeconds = countdown
+                OperatorReady = operatorReady, CountdownSeconds = countdown,
+                ParticipantReadiness = participantReadiness, ParticipantLinkDelayed = participantLinkDelayed
             };
             // Do not even populate pose fields in status-only messages. The codec
             // independently rejects sharing outside a Live observer window.
@@ -93,6 +114,7 @@ namespace AvatarStroop.Unity
             {
                 var q = rig.PilotHeadRotation;
                 frame.HeadValid = rig.HeadReady;
+                if (frame.HeadValid && !PilotOperator) frame.Prompt = prompt;
                 frame.EyeValid = frame.HeadValid && pilotEyeValid;
                 frame.Position = ToVec(rig.PilotHeadPosition);
                 frame.HeadRotation = new Rotation(q.x, q.y, q.z, q.w);

@@ -95,8 +95,13 @@ namespace AvatarStroop.Unity
 
         void ShowPilotLive(PilotPeerFrame peer, double admissionTime)
         {
-            // PollPilotParticipant interrupts expired Live poses before rendering.
-            if (peer == null) throw new InvalidOperationException("Missing Live source in an active block.");
+            // No baseline pose is available on the first poll of a restored
+            // view. Do not fabricate a pose or interrupt an active trial.
+            if (peer == null)
+            {
+                HidePilotAvatar();
+                return;
+            }
             view.ApplyPilotAvatar(peer.Position, peer.HeadRotation, peer.EyeDirection, peer.HeadValid, peer.EyeValid, true);
             // The participant can keep answering even after a sustained loss.
             // Never publish a partial clip or begin a new clip mid-block when
@@ -121,11 +126,13 @@ namespace AvatarStroop.Unity
             fields["pose_age_seconds"] = N(admissionTime - peer.ReceivedAt);
             fields["held_over_150ms"] = (admissionTime > peer.ReceivedAt + .15).ToString();
             fields["held_over_300ms"] = (admissionTime > peer.ReceivedAt + PilotWozLink.WarningPoseAgeSeconds).ToString();
+            fields["held_over_500ms"] = (admissionTime > peer.ReceivedAt + PilotWozLink.DelayedPoseSeconds).ToString();
+            fields["network_hold"] = peer.NetworkHeld.ToString();
             fields["round_trip_ms"] = pilotLink.Room.RoundTripMilliseconds.ToString(CultureInfo.InvariantCulture);
             fields["eye_valid"] = peer.EyeValid.ToString();
             fields["operator_head_valid"] = peer.HeadValid.ToString();
             fields["operator_eye_valid"] = peer.EyeValid.ToString();
-            fields["operator_gaze_mode"] = peer.EyeValid ? "measured" : "head_forward";
+            fields["operator_gaze_mode"] = peer.NetworkHeld ? "network_hold" : peer.EyeValid ? "measured" : "head_forward";
             fields["participant_eye_valid"] = pilotEyeValid.ToString();
             fields["live_eye_fallback"] = pilotSession.LiveEyeFallback.ToString();
             fields["live_degraded"] = pilotSession.LiveDegraded.ToString();

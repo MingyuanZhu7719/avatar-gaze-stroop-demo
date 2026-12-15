@@ -79,7 +79,9 @@ namespace AvatarStroop.Tests
                     var a=Read(path);Check.Equal("=unsafe, \"quoted\"\nnewline",a.Configuration["note"]);
                     var manifest=a.EventDetails.Single(f=>f["record_kind"]=="manifest");
                     Check.Equal("0.3",manifest["pose_warning_seconds"]);
-                    Check.Equal("0.5",manifest["pose_expiry_seconds"]);
+                    Check.Equal("0.5",manifest["pose_delayed_seconds"]);
+                    Check.True(!manifest.ContainsKey("pose_expiry_seconds"));
+                    Check.Equal("hold_head_until_update_no_age_stop_v1",manifest["live_network_policy"]);
                     Check.Throws<IOException>(()=>new PilotSessionRecorder(temp,"P001","unit-session"));
                 }finally{Directory.Delete(temp,true);}
             });
@@ -273,6 +275,11 @@ namespace AvatarStroop.Tests
                         Check.True(r.Complete(session.EndReason));
                     }
                     var report=StudyAnalysisFiles.Run(new[]{path},temp,null,CancellationToken.None);
+                    var settings=Table(report,"configuration").ToDictionary(x=>x["field"],x=>x["value"]);
+                    Check.Equal("seminar-room-1-metaperson-5",settings["presentation_version"]);
+                    Check.Equal("formal_live_only",settings["operator_prompt_policy"]);
+                    string html=File.ReadAllText(report);
+                    Check.True(html.Contains("seminar-room-1-metaperson-5")&&html.Contains("Current stimulus during formal Live trials only"));
                     var pair=Table(report,"contrasts").Single();Check.True(pair["flags"].Contains("live_degraded"));
                     Check.Equal("",pair["live_minus_yoked_rt_seconds"]);Check.Equal("0.25",pair["yoked_rt_median_seconds"]);
                     var audit=Table(report,"block_audit");Check.Equal(4,audit.Count);Check.Equal(2,audit.Count(x=>x["status"]=="not_reached"));

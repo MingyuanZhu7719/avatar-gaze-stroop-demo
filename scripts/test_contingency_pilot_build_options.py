@@ -35,13 +35,13 @@ class ContingencyPilotBuildOptionsTests(unittest.TestCase):
         self.assertEqual(build.PILOT_PROTOCOL, manifest["protocol"])
         self.assertEqual(build.PILOT_PROTOCOL, intent["protocol"])
         self.assertEqual("Vive-Study - Contingency Pilot", manifest["product_name"])
-        self.assertEqual("3.5.0", manifest["product_version"])
+        self.assertEqual("3.6.0", manifest["product_version"])
         self.assertEqual("contingency-pilot-v1", manifest["protocol"])
         self.assertEqual(["InkColour", "WordMeaning", "SameDirection", "OppositeDirection", "VisualSearch"], manifest["available_tasks"])
         self.assertEqual(["Live", "Yoked", "SustainedGaze", "NoAvatar"], manifest["available_conditions"])
         for field in ("hardware_validated", "recording_default", "network_default", "protocol_frozen"):
             self.assertFalse(manifest[field])
-        self.assertEqual("hidden", manifest["woz_observer_task_visibility"])
+        self.assertEqual("formal_live_only", manifest["woz_observer_task_visibility"])
         self.assertEqual("formal_windows_only_no_tutorial_or_exam", manifest["eye_recording_policy"])
 
     def test_ambient_pilot_flags_never_change_old_build(self):
@@ -56,7 +56,7 @@ class ContingencyPilotBuildOptionsTests(unittest.TestCase):
 
     def test_pilot_guide_states_actual_tasks_recording_boundaries_and_pending_acceptance(self):
         guide = build.start_here_text(guide="SYNTHETIC PILOT GUIDE", pilot=True)
-        for text in ("3.5.0", "contingency-pilot-v1", "Operator PC", "Participant PC", "Study", "Source library",
+        for text in ("3.6.0", "contingency-pilot-v1", "Operator PC", "Participant PC", "Study", "Source library",
                      "Ink colour", "Word meaning", "Same direction", "Opposite direction", "Visual search",
                      "Live WoZ", "Yoked replay", "sustained gaze", "no avatar",
                      "formal windows", "independently acquired source clip", "contingency-pilot.enabled",
@@ -67,7 +67,8 @@ class ContingencyPilotBuildOptionsTests(unittest.TestCase):
         self.assertNotIn("Begin block", guide)
         self.assertNotIn("Start headset", guide)
         self.assertIn("P001 suggests slot 0", guide)
-        self.assertIn("up to 500 ms after receipt", guide)
+        self.assertIn("Network gaps do not stop Live", guide)
+        self.assertIn("Participant and Operator readiness", guide)
         self.assertIn("session-plan.csv", guide)
         offsets = [guide.index(step) for step in steps]
         self.assertEqual(sorted(offsets), offsets)

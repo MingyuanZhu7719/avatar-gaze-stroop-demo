@@ -100,7 +100,13 @@ namespace AvatarStroop.Unity
                 pilotPoll = rig.PilotEyePoll;
                 ReadPilotGaze();
                 if (PilotOperator) PollPilotOperator(ready);
-                else if (pilotConsent < 2) PollPilotRecordingChoice(ready && !pilotRun.ExitPending);
+                else if (pilotConsent < 2)
+                {
+                    // Before the recording choices, only advertise generic setup.
+                    SendPilotPose(false, "setup", "", nameof(PilotPhase.Setup), "",
+                        participantReadiness: PilotReadiness.Setup);
+                    PollPilotRecordingChoice(ready && !pilotRun.ExitPending);
+                }
                 else PollPilotParticipant(ready);
             }
             catch (Exception e) { FailPilot("Pilot frame: " + e.Message); }
@@ -116,8 +122,6 @@ namespace AvatarStroop.Unity
             double admissionTime = sharedClock.Now;
             var peer = pilotAdmission.Advance(pilotSession, admissionTime, PilotInputWait(ready),
                 pilotLink.Connected, pilotEyeValid, pilotLink.Latest);
-            if (pilotSession.Phase == PilotPhase.Formal && pilotSession.Condition == PilotCondition.Live && peer == null)
-                pilotSession.InterruptBlock("operator_pose_expired_500ms");
 
             UpdatePilotSource(peer, admissionTime);
             UpdatePilotCapture();

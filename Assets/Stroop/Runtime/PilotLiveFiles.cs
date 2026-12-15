@@ -29,7 +29,8 @@ namespace AvatarStroop.Runtime
                 "echo_count", "echo_repetitions", "later_replies", "echo_conflicts", "excluded_phase_rows", "excluded_phase_echoes",
                 "missing_echo_rows", "unknown_clock_rows",
                 "application_rtt_median_seconds", "application_rtt_p95_seconds", "application_rtt_p99_seconds", "application_rtt_max_seconds",
-                "photon_rtt_rows", "photon_rtt_median_ms", "photon_rtt_p95_ms", "photon_rtt_max_ms", "pose_age_rows", "pose_age_max_seconds");
+                "photon_rtt_rows", "photon_rtt_median_ms", "photon_rtt_p95_ms", "photon_rtt_max_ms", "pose_age_rows", "pose_age_max_seconds",
+                "network_hold_rows", "network_hold_unknown_rows");
             var holds = new StudyAnalysisFiles.Table("participant_id", "session_id", "task", "condition", "block_index", "block_attempt",
                 "threshold_ms_exclusive", "known_rows", "unknown_rows", "exceeded_rows", "distinct_sources", "continuous_runs",
                 "same_source_runs", "age_flag_conflicts");
@@ -69,7 +70,8 @@ namespace AvatarStroop.Runtime
                         net.SkippedPhase, net.SkippedEchoes.Count, net.MissingEcho, net.MissingClock, net.Quantile(.5), net.Quantile(.95),
                             net.Quantile(.99), net.Quantile(1),
                         server.Length, PilotStats.Quantile(server, .5), PilotStats.Quantile(server, .95), PilotStats.Quantile(server, 1),
-                        net.PoseAge.Count, net.PoseAge.Count == 0 ? (double?) null : net.PoseAge.Max());
+                        net.PoseAge.Count, net.PoseAge.Count == 0 ? (double?) null : net.PoseAge.Max(),
+                        Count(net.NetworkHoldRows, net.Rows > 0 && net.UnknownHoldRows == 0), net.UnknownHoldRows);
 
                     foreach (var e in replies)
                         echoes.Add(a.ParticipantId, a.SessionId, b.Task, b.Condition, b.Index, b.Attempt, e.Clock, e.Sequence, e.Sent,

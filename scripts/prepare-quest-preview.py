@@ -46,6 +46,14 @@ def write_json(path, value):
     path.write_text(json.dumps(value, indent=2, sort_keys=True) + "\n", encoding="utf-8")
 
 
+def tracked_source(path, root):
+    if path.suffix.lower() in (".cs", ".shader", ".asmdef", ".asmref", ".py"):
+        return True
+    if path.is_relative_to(root / "Assets/Stroop/Unity/Resources/Studio"):
+        return path.suffix.lower() in (".bytes", ".jpg", ".png")
+    return path == root / "Assets/StreamingAssets/Studio-Notices.txt"
+
+
 def source_inventory(source):
     """All application source, including code outside Assets/Stroop."""
     inventory = {}
@@ -53,7 +61,7 @@ def source_inventory(source):
         base = source / folder
         for path in sorted(base.rglob("*")):
             photon_input = (path.is_relative_to(source / "Assets/Photon") and path.name != "sdk-manifest.json.meta") or path == source / "scripts/photon-sdk-manifest.json"
-            if path.is_file() and (photon_input or path.suffix.lower() in (".cs", ".shader", ".asmdef", ".asmref", ".py")):
+            if path.is_file() and (photon_input or tracked_source(path, source)):
                 inventory[path.relative_to(source).as_posix()] = digest(path)
     return inventory
 
@@ -239,7 +247,7 @@ def main():
             for relative in record["source_files"]:
                 if relative not in current:
                     old = (project / relative).resolve()
-                    if not old.is_relative_to(project) or old.suffix.lower() not in (".cs", ".shader", ".asmdef", ".asmref", ".py"):
+                    if not old.is_relative_to(project) or not tracked_source(old, project):
                         raise ValueError("Invalid previous source inventory path.")
                     if old.is_file():
                         old.unlink()

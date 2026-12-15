@@ -79,15 +79,16 @@ namespace AvatarStroop.Runtime
                     N(n.Participant.Unknown), " participant rows, ", N(n.Operator.Unknown), " operator rows and ",
                     N(n.Joint.Unknown), " joint observations.</p>");
             }
-            Add("</div><div><h4>Head direction during eye tracking loss</h4>");
+            Add("</div><div><h4>Head-direction fallback</h4>");
             if (f.Union.HasValue)
             {
                 double? length = b.End - b.Start;
                 Add("<p><b>", CountLabel(f.Episodes.Count, "episode", "episodes"), "</b> covering ",
                     N(f.Union, 3), " s (", P(length > 0 ? f.Union / length : null), " of the block). ",
                     "Median duration ", Ms(f.Median), " ms · Longest ", Ms(f.Maximum), " ms.</p>");
-                Add("<p>Initial loss by device · Participant ", f.Count("participant_eye_unavailable"),
-                    " · Operator ", f.Count("operator_eye_unavailable"), " · Both ", f.Count("both_eyes_unavailable"), ".</p>");
+                Add("<p>Initial cause · Participant gaze ", f.Count("participant_eye_unavailable"),
+                    " · Operator gaze ", f.Count("operator_eye_unavailable"), " · Both ", f.Count("both_eyes_unavailable"),
+                    " · Network gap ", f.Count("operator_network_gap"), ".</p>");
                 Add("<p class='sub'>The log contains ", N(b.AvailabilityLosses.Count), " loss notifications, including ",
                     N(f.ReasonChanges), " changes of cause within existing episodes. Each interval counts once.</p>");
             }
@@ -136,7 +137,10 @@ namespace AvatarStroop.Runtime
             if (n.MissingClock > 0 || n.MissingEcho > 0)
                 Note("Missing source clock on " + N(n.MissingClock) + " rows. No usable echo on " +
                     N(n.MissingEcho) + " rows. Check live_quality.csv.", true);
-            Begin("Local pose age", "Rows above limit", "Distinct sources", "Continuous runs", "Same-source runs", "Unknown rows");
+            if (n.NetworkHoldRows > 0)
+                Note(CountLabel(n.NetworkHoldRows, "Live row used", "Live rows used") +
+                    " the last received head pose during a network gap. These rows supply no measured operator gaze or new echo.", true);
+            Begin("Local pose age", "Rows above threshold", "Distinct sources", "Continuous runs", "Same-source runs", "Unknown rows");
             foreach (var h in n.Holds)
                 Row("> " + h.Threshold + " ms", N(h.Rows), N(h.Sources), N(h.Runs), N(h.SameSourceRuns), N(h.Unknown));
             End();
@@ -147,7 +151,7 @@ namespace AvatarStroop.Runtime
                     " The run with the highest age above 300 ms began " + N(peak.First - b.Start, 3) +
                     " s into the block (source sequence " + peak.Sequence + ").";
                 Note("Peak local pose age was " + Ms(n.PoseAge.Max(), 3) + " ms." + when +
-                    " Pose age starts at local receipt of an update and determines when that pose expires.", n.Holds[2].Rows > 0);
+                    " Pose age measures time since the local receipt of an update.", n.Holds[2].Rows > 0);
             }
             Add("<div class='links'><a href='live_echoes.csv'>Application echoes</a>",
                 "<a href='pose_holds.csv'>Pose age thresholds</a></div></div>");

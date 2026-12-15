@@ -59,7 +59,7 @@ namespace AvatarStroop.Unity
             string foot = state.Notice;
             if (string.IsNullOrEmpty(foot))
             {
-                foot = state.Operator ? "Only Live blocks share the participant's pose. Questions and answers stay private." :
+                foot = state.Operator ? "Turn to the board for the current Live task. Answers stay private." :
                     state.Consent < 2 ? "Recording starts only after both choices in the headset." :
                     state.CsvClosed ? "CSV closed. Check recording quality before analysis." :
                     state.Ended ? "Check Details for the final recording status." :
@@ -186,7 +186,7 @@ namespace AvatarStroop.Unity
                     return Prompt("PARTICIPANT STATUS", "Starting in " + s.RemoteCountdown + " s", "Keep your headset on and look ahead.");
                 return Prompt("PARTICIPANT STATUS", s.RemotePhase ?? "Waiting for activity",
                     GazeNote(s) ?? (s.PeerPose ? "Live pose sharing is active. Keep the headset on and check the eye signal." :
-                    "The classroom shows the participant's avatar only during active Live sharing."));
+                    "During Live, observe the participant. Turn to the board for the task."));
             }
             if (s.Consent < 2)
                 return Prompt("HEADSET CHOICE   " + (s.Consent + 1) + " / 2", s.Consent == 0 ? "Task recording" : "Eye tracking and sharing",

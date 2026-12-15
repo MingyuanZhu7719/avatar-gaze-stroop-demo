@@ -14,6 +14,8 @@ namespace AvatarStroop.Unity
         bool pilotViewActive,pilotObserver,pilotObserverReferenceSet,pilotAvatarVisible;
         PilotSession pilotSession;
         PilotPeerFrame pilotPeer;
+        PilotReadiness pilotOperatorReadiness;
+        bool pilotParticipantDelayed;
         int pilotRating=3,pilotTutorialSelection,pilotRenderedFrame=-1;
         string pilotNoticeTitle,pilotNoticeBody,pilotRenderedTrial;
         PilotPhase? pilotLastPhase;
@@ -30,6 +32,12 @@ namespace AvatarStroop.Unity
         public Vector3 PilotAvatarHeadForward {get;private set;}
         public Vector3 PilotObserverEyePosition {get{CapturePilotObserverReference();return pilotObserverEyeReference;}}
         public Quaternion PilotObserverFacing {get{CapturePilotObserverReference();return pilotObserverFacingReference;}}
+        public bool PilotTargetVisible => pilotViewActive && !pilotObserver && pilotSession != null &&
+            pilotSession.TargetPreviewActive && PresentationIsAvailable() &&
+            String.IsNullOrEmpty(pilotNoticeTitle) && String.IsNullOrEmpty(pilotNoticeBody) &&
+            visualSearchRoot != null && visualSearchRoot.gameObject.activeInHierarchy &&
+            visualSearchCue != null && visualSearchCue.Root.gameObject.activeInHierarchy &&
+            pilotSession.CurrentTrial?.Stimulus?.VisualSearch == shownVisualSearch;
         public bool PilotTrialVisible
         {
             get
@@ -66,7 +74,9 @@ namespace AvatarStroop.Unity
         void EnsurePilotPresentation()
         {
             RequireLayout();if(pilotViewActive)return;
-            CapturePilotObserverReference();pilotViewActive=true;
+            CapturePilotObserverReference();
+            LoadPilotStudio();
+            pilotViewActive=true;
             viveUnconfiguredPreview=false;viveTaskPreview=true;headsetPreview=true;
             poseWarning="";faultCaption="";hasPresentationFault=false;
             EnsureViveControllerLegend(ViveFixedTrackpadMapping.Create());
@@ -78,19 +88,16 @@ namespace AvatarStroop.Unity
         public void ConfigurePilotObserver(bool isOperator)
         {
             EnsurePilotPresentation();pilotObserver=isOperator;role=isOperator?Actor.Operator:Actor.Participant;
+            ConfigureStudioBoard(isOperator);
             EnsureHudLayout();
             avatarRoot.SetPositionAndRotation(pilotOriginalAvatarPosition,pilotOriginalAvatarRotation);
             avatarHead.localPosition=pilotOriginalHeadLocalPosition;avatarHead.localRotation=pilotOriginalHeadLocalRotation;
             if(isOperator)
             {
-                // Keep both clients in exactly the same classroom coordinates.
-                // The XR rig moves to the observer eye reference; do not rotate
-                // the room or turn the writing surface toward the observer.
+                // The XR rig and the physical task centre share both clients'
+                // coordinates. Only the operator's display face pivots in place.
                 avatarRoot.localRotation=Quaternion.identity;
                 avatarRoot.position=CenteredParticipantReference-avatarHead.localPosition-(leftEye.localPosition+rightEye.localPosition)*.5f;
-                var environment=contentRoot.Find("ClassroomEnvironment");
-                if(environment!=null&&environment.Find("OperatorFrontWall")==null)
-                    Primitive("OperatorFrontWall",PrimitiveType.Cube,environment,new Vector3(0,1.5f,-1.05f),new Vector3(6,3,.10f),new Color(.70f,.72f,.70f));
                 HidePilotTaskContent();
             }
             LayoutHud();
@@ -104,10 +111,14 @@ namespace AvatarStroop.Unity
             {pilotRenderedFrame=-1;HidePilotTaskContent();}
             LayoutHud();
         }
-        public void SetPilotOperatorState(PilotPeerFrame frame)
+        public void SetPilotOperatorState(PilotPeerFrame frame,
+            PilotReadiness local = PilotReadiness.Unknown, bool delayed = false)
         {
             EnsurePilotPresentation();if(!pilotObserver)throw new InvalidOperationException("Operator presentation required.");
-            pilotPeer=frame;HidePilotTaskContent();LayoutHud();
+            pilotPeer=frame;
+            pilotOperatorReadiness=local;
+            pilotParticipantDelayed=delayed;
+            HidePilotTaskContent();LayoutHud();
         }
         public void ApplyPilotSession(PilotSession session,int rating,int tutorialSelection)
         {
@@ -202,7 +213,9 @@ namespace AvatarStroop.Unity
             Quaternion q=new Quaternion((float)head.X,(float)head.Y,(float)head.Z,(float)head.W);
             avatarHead.rotation=q;
             Vector3 eyeOffset=(leftEye.localPosition+rightEye.localPosition)*.5f;
-            avatarHead.position=new Vector3((float)position.X,(float)position.Y,(float)position.Z)-q*eyeOffset;
+            var eyeCentre=new Vector3((float)position.X,(float)position.Y,(float)position.Z);
+            avatarHead.position=eyeCentre-q*eyeOffset;
+            PoseStudioPerson(eyeCentre);
             if(eyeValid)
             {
                 Vector3 local=Quaternion.Inverse(q)*new Vector3((float)eye.X,(float)eye.Y,(float)eye.Z);
@@ -224,7 +237,7 @@ namespace AvatarStroop.Unity
         {
             var result=new Dictionary<string,string> {
                 {"aoi_schema","pilot-exclusive-surface-proxy-v1"},{"aoi_category","invalid"},
-                {"aoi_reason","invalid_ray"},{"aoi_accuracy","unvalidated"},{"geometry_version",GeometryVersion},
+                {"aoi_reason","invalid_ray"},{"aoi_accuracy","unvalidated"},{"geometry_version",PilotSceneVersion},{"tracking_frame",GeometryVersion},
                 {"render_frame",eyeAoiLastRenderFrame.ToString(CultureInfo.InvariantCulture)},
                 {"render_unity_seconds",eyeAoiLastRenderUnitySeconds.HasValue?eyeAoiLastRenderUnitySeconds.Value.ToString("R",CultureInfo.InvariantCulture):""},
                 {"task_revision",presentationRevision.ToString(CultureInfo.InvariantCulture)},

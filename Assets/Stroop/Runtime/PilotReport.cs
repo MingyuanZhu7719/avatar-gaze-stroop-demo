@@ -11,7 +11,7 @@ namespace AvatarStroop.Runtime
     // All values from a recording are text, never markup, classes or link targets.
     internal sealed partial class PilotReport : StudyReportPage
     {
-        internal const string Version = "3.5.0";
+        internal const string Version = "3.6.0";
         static string Diff(double? s) => !s.HasValue ? "—" : (s > 0 ? "+" : "") + Ms(s);
         static string TaskName(string task)
         {
@@ -148,6 +148,9 @@ namespace AvatarStroop.Runtime
             var lives = blocks.Where(b => b.Formal && b.Condition == "Live").ToList();
             var native = sessions.SelectMany(s => s.Eye).Where(q => q.Kind == "eye_acquisition").ToList();
             var messages = new List<string>();
+            if (sessions.Select(s => new { scene = Get(s.Configuration, "presentation_version"),
+                    policy = Get(s.Configuration, "operator_prompt_policy") }).Distinct().Count() > 1)
+                messages.Add("The presentation or observer visibility settings differ across sessions. Check each source before pooling results.");
             if (library)
                 messages.Add("Source recordings supply Yoked clips and are excluded from paired Live–Yoked comparisons.");
             if (lives.Count == 1)
@@ -209,6 +212,12 @@ namespace AvatarStroop.Runtime
                 CountLabel(a.Trials.Count(t => t.Get("learning_stage") == "tutorial"), "tutorial trial", "tutorial trials"),
                 " · Practice exam ", a.Trials.Count(t => t.Get("learning_stage") == "practice_exam" && t.Correct == true), " / ",
                 a.Trials.Count(t => t.Get("learning_stage") == "practice_exam"), " correct. Training is excluded from formal performance.</p>");
+            string scene = Get(a.Configuration, "presentation_version");
+            string policy = Get(a.Configuration, "operator_prompt_policy");
+            if (scene.Length > 0 || policy.Length > 0)
+                Add("<p class='sub'>Presentation <code>", H(scene.Length == 0 ? "unreported" : scene),
+                    "</code> · Observer view · ", policy == "formal_live_only" ?
+                    "Current stimulus during formal Live trials only" : H(policy.Length == 0 ? "unreported" : policy), ".</p>");
             if (a.Audit.Count > 1)
             {
                 Add("<div class='panel'><h3>Tasks and conditions</h3>");

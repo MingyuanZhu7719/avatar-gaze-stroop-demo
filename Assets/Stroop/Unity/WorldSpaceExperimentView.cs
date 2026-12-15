@@ -343,6 +343,7 @@ namespace AvatarStroop.Unity
         }
         void OnDestroy()
         {
+            ReleaseStudioMeshes();
             foreach(var material in runtimeMaterials)
                 if(material != null) Destroy(material);
             if(Application.isPlaying && warningRoot != null) Destroy(warningRoot.gameObject);

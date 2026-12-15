@@ -101,7 +101,8 @@ namespace AvatarStroop.Runtime
                 Boolean(Get(f, "participant_eye_valid")) != false && (r.Board || r.Face || area == "other") &&
                 (!r.Face || condition != "NoAvatar" && Boolean(Get(f, "avatar_visible")) == true);
             Vec3 origin, target;
-            r.Fallback = Get(f, "avatar_gaze_mode") == "head_forward";
+            r.Fallback = Get(f, "avatar_gaze_mode") == "head_forward" ||
+                (condition == "Live" && Boolean(Get(f, "network_hold")) == true);
             if (condition != "NoAvatar" && !r.Fallback && Boolean(Get(f, "avatar_visible")) == true &&
                 Boolean(Get(f, "avatar_gaze_valid")) == true && Vector(Get(f, "avatar_eye_origin"), out origin) &&
                 Vector(Get(f, "world_origin"), out target) && Vector(Get(f, "avatar_gaze_direction"), out r.Eye) &&

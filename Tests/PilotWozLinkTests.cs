@@ -16,12 +16,12 @@ namespace AvatarStroop.Tests
         {return new PilotPeerFrame{Sequence=1,SentAt=10,ReceivedAt=20,StateKey="pilot-session:2:7",Task="InkColour",Phase="Formal",Condition="Live",
             SharePose=true,HeadValid=true,EyeValid=true,Position=new Vec3(.1,1.6,2),HeadRotation=Rotation.Identity,EyeDirection=new Vec3(0,0,1)};}
         static byte[] Raw(string key="pilot:0:0",string task="InkColour",string phase="Formal",string condition="Live",byte share=1,byte head=1,byte eye=1,
-            double x=0,double qw=1,double gazeZ=1,byte echo=0,long sequence=0,double sentAt=0,byte ready=0,byte countdown=0)
+            double x=0,double qw=1,double gazeZ=1,byte echo=0,long sequence=0,double sentAt=0,byte ready=0,byte countdown=0,byte readiness=0,byte delayed=0)
         {
             using(var ms=new MemoryStream())using(var w=new BinaryWriter(ms,Encoding.UTF8))
             {
-                w.Write(0x33545043);w.Write(1L);w.Write(10.0);w.Write(key);w.Write(task);w.Write(phase);w.Write(condition);
-                w.Write(share);w.Write(head);w.Write(eye);w.Write(ready);w.Write(countdown);
+                w.Write(0x35545043);w.Write(1L);w.Write(10.0);w.Write(key);w.Write(task);w.Write(phase);w.Write(condition);
+                w.Write(share);w.Write(head);w.Write(eye);w.Write(ready);w.Write(countdown);w.Write(readiness);w.Write(delayed);w.Write((byte)0);
                 if(share!=0){w.Write(x);w.Write(1.6);w.Write(0.0);w.Write(0.0);w.Write(0.0);w.Write(0.0);w.Write(qw);w.Write(0.0);w.Write(0.0);w.Write(gazeZ);w.Write(echo);}
                 if(echo!=0){w.Write(sequence);w.Write(sentAt);}
                 return ms.ToArray();
@@ -71,16 +71,17 @@ namespace AvatarStroop.Tests
                 malformed=Raw();malformed[21]=255;Check.True(!Decode(malformed)); // malformed UTF8 in first string
                 PilotPeerFrame f;Check.True(!PilotWozLink.TryDecode(new byte[PilotWozLink.MaximumPacketBytes+1],PilotWozLink.MaximumPacketBytes+1,out f));
             });
-            suite.Run("Pilot pose lease matches epoch and stops after 500ms without legacy task-proof extension",()=>{
+            suite.Run("Pilot measured pose freshness is distinct from connected head holds",()=>{
                 var frame=Frame();
-                Check.Equal(.500,PilotWozLink.MaximumPoseAgeSeconds);
+                Check.Equal(.500,PilotWozLink.DelayedPoseSeconds);
                 foreach(double age in new[]{0,.149,.151,.299,.3,.301,.457,.500})
                     Check.True(PilotWozLink.PoseCurrent(frame,frame.StateKey,20+age,.500));
                 Check.True(!PilotWozLink.PoseCurrent(frame,frame.StateKey,20.501,.500));
                 Check.True(!PilotWozLink.PoseCurrent(frame,frame.StateKey,20.301,.300));
                 Check.True(!PilotWozLink.PoseCurrent(frame,"pilot-session:2:8",20.1,.500));
                 Check.True(!PilotWozLink.PoseCurrent(frame,frame.StateKey,19.9,.500));
-                foreach(double age in new[]{.501,.75,Double.PositiveInfinity,Double.NaN,0,-1})Check.True(!PilotWozLink.PoseCurrent(frame,frame.StateKey,20.1,age));
+                Check.True(PilotWozLink.PoseCurrent(frame,frame.StateKey,20.75,1));
+                foreach(double age in new[]{Double.PositiveInfinity,Double.NaN,0,-1})Check.True(!PilotWozLink.PoseCurrent(frame,frame.StateKey,20.1,age));
                 frame.HeadValid=false;Check.True(!PilotWozLink.PoseCurrent(frame,frame.StateKey,20.1,.500));
             });
             suite.Run("Pilot pose echo measures application round trip on participant clock only",()=>{
@@ -154,17 +155,19 @@ namespace AvatarStroop.Tests
                 Check.Throws<ArgumentException>(()=>PilotWozLink.Encode(incomplete));
             });
             suite.Run("Pilot peer roles and application version are isolated from legacy pairing",()=>{
-                var hello=new[]{"avatar-contingency-pilot-4","operator","00000000000000000000000000000001","peer-clock"};
+                var hello=new[]{"avatar-contingency-pilot-6","operator","00000000000000000000000000000001","peer-clock"};
                 Check.True(ViveWozPhotonSession.ValidPilotPeerHello(hello,true));Check.True(!ViveWozPhotonSession.ValidPilotPeerHello(hello,false));
                 Check.True(!ViveWozPhotonSession.ValidPeerHello(hello,true));
                 hello[0]="avatar-woz-photon-3";Check.True(ViveWozPhotonSession.ValidPeerHello(hello,true));Check.True(!ViveWozPhotonSession.ValidPilotPeerHello(hello,true));
+                hello[0]="avatar-contingency-pilot-5";Check.True(!ViveWozPhotonSession.ValidPilotPeerHello(hello,true));
+                hello[0]="avatar-contingency-pilot-4";Check.True(!ViveWozPhotonSession.ValidPilotPeerHello(hello,true));
                 hello[0]="avatar-contingency-pilot-3";Check.True(!ViveWozPhotonSession.ValidPilotPeerHello(hello,true));
                 hello[0]="avatar-contingency-pilot-2";Check.True(!ViveWozPhotonSession.ValidPilotPeerHello(hello,true));
                 hello[0]="avatar-contingency-pilot-1";Check.True(!ViveWozPhotonSession.ValidPilotPeerHello(hello,true));
-                foreach(var malformed in new[]{null,new string[0],new string[3],new[]{"avatar-contingency-pilot-4","operator","","clock"}})
+                foreach(var malformed in new[]{null,new string[0],new string[3],new[]{"avatar-contingency-pilot-6","operator","","clock"}})
                     Check.True(!ViveWozPhotonSession.ValidPilotPeerHello(malformed,true));
                 var legacy=ViveWozPhotonSession.Settings("unused","asia");var pilot=ViveWozPhotonSession.PilotSettings("unused","asia");
-                Check.Equal("avatar-woz-photon-3",legacy.AppVersion);Check.Equal("avatar-contingency-pilot-4",pilot.AppVersion);
+                Check.Equal("avatar-woz-photon-3",legacy.AppVersion);Check.Equal("avatar-contingency-pilot-6",pilot.AppVersion);
                 Check.Equal(Photon.Client.ConnectionProtocol.WebSocketSecure,pilot.Protocol);Check.True(!pilot.EnableProtocolFallback);
             });
             suite.Run("Pilot ready status and countdown have different senders and no non-Live coordinates",()=>{
@@ -188,6 +191,30 @@ namespace AvatarStroop.Tests
                 Check.True(received.OperatorReady&&!received.SharePose&&!received.HeadValid&&!received.EyeValid);
                 Check.Equal((byte)0,received.CountdownSeconds);
             });
+            suite.Run("Pilot readiness is bounded, participant-only and private outside Live", () =>
+            {
+                var op = new PilotSnapshotInbox(true);
+                var participant = new PilotSnapshotInbox(false);
+                var request = new PilotPeerFrame { StateKey = "pilot:0:1", Condition = "NoAvatar",
+                    Phase = "BlockReady", ParticipantReadiness = PilotReadiness.ReleaseButtons, ParticipantLinkDelayed = true };
+                var bytes = PilotWozLink.Encode(request);
+                string error;
+                Check.True(op.Accept(bytes, 1, out error));
+                var decoded = op.Take();
+                Check.Equal(PilotReadiness.ReleaseButtons, decoded.ParticipantReadiness);
+                Check.True(decoded.ParticipantLinkDelayed && !decoded.SharePose && !decoded.HeadValid && !decoded.EyeValid);
+                Check.True(!participant.Accept(bytes, 1, out error));
+                request.ParticipantReadiness = PilotReadiness.CheckGaze;
+                Check.Throws<ArgumentException>(() => PilotWozLink.Encode(request));
+                Check.True(!Decode(Raw(readiness: 255)) && !Decode(Raw(delayed: 2)));
+                Check.True(!Decode(Raw(readiness: (byte)PilotReadiness.HeadOnly)));
+                var frame = Frame();
+                frame.ParticipantReadiness = PilotReadiness.Ready;
+                frame.ParticipantLinkDelayed = true;
+                Check.True(op.Accept(PilotWozLink.Encode(frame), 1.2, out error));
+                Check.True(op.Take().EyeValid);
+                Check.Throws<ArgumentException>(() => PilotWozLink.Encode(frame.HoldHead()));
+            });
             suite.Run("Pilot ready and countdown reject wrong phases, malformed flags, invalid pose and old format",()=>{
                 Check.True(Decode(Raw(phase:"BlockReady",ready:1)));
                 Check.True(Decode(Raw(phase:"Countdown",countdown:1)));
@@ -196,9 +223,9 @@ namespace AvatarStroop.Tests
                     Raw(phase:"BlockReady",share:0,head:0,eye:0,ready:1),Raw(phase:"BlockReady",head:0,eye:0,ready:1),
                     Raw(phase:"Countdown",condition:"",share:0,head:0,eye:0,countdown:1)})
                     Check.True(!Decode(bytes));
-                var old=Raw();old[3]=0x32;Check.True(!Decode(old));
+                var old=Raw();old[3]=0x33;Check.True(!Decode(old));old[3]=0x32;Check.True(!Decode(old));
             });
-            suite.Run("Pilot Live gaps warn above 300ms and expire above 500ms including head-only updates",()=>{
+            suite.Run("Pilot Live gaps flag both thresholds without changing the connection",()=>{
                 foreach(string phase in new[]{"BlockReady","Countdown","Formal"})
                 {
                     var gaps=new PilotLiveGaps();

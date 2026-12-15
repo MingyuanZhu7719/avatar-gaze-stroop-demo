@@ -51,6 +51,11 @@ namespace AvatarStroop.Unity
             if(eyeAoiGeometry!=null)return;
             eyeAoiGeometry=new Transform[6];
             if(contentRoot!=null)eyeAoiGeometry[0]=contentRoot.Find("ClassroomEnvironment/Whiteboard/WritingArea");
+            if(studioProxies!=null)
+            {
+                Array.Copy(studioProxies,1,eyeAoiGeometry,1,5);
+                return;
+            }
             if(avatarHead!=null)eyeAoiGeometry[1]=avatarHead.Find("HeadShape");
             if(leftEye!=null){eyeAoiGeometry[2]=leftEye.Find("White");eyeAoiGeometry[4]=leftEye.Find("Pupil");}
             if(rightEye!=null){eyeAoiGeometry[3]=rightEye.Find("White");eyeAoiGeometry[5]=rightEye.Find("Pupil");}
@@ -183,9 +188,10 @@ namespace AvatarStroop.Unity
         bool AoiRendererEnabled(Transform value)
         {
             if(value==null||!value.gameObject.activeInHierarchy)return false;
-            var renderer=value.GetComponent<Renderer>();
-            return renderer!=null&&renderer.enabled&&presentationCamera!=null&&
-                (presentationCamera.cullingMask&(1<<value.gameObject.layer))!=0;
+            int proxy=studioProxies==null?-1:Array.IndexOf(studioProxies,value);
+            var renderer=proxy>0?studioAoiRenderers[proxy]:value.GetComponent<Renderer>();
+            return renderer!=null&&renderer.gameObject.activeInHierarchy&&renderer.enabled&&presentationCamera!=null&&
+                (presentationCamera.cullingMask&(1<<renderer.gameObject.layer))!=0;
         }
         static string ClassifyViveAoi(ViveEyeAoiGeometry[] geometry,Matrix4x4[] inverses,Vector3 origin,Vector3 direction)
         {

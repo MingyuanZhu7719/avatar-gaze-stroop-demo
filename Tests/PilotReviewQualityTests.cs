@@ -101,6 +101,27 @@ namespace AvatarStroop.Tests
                 l.Observe(.29, Pose(age: ""));
                 Check.True(!l.Holds[0].Rows.HasValue && !l.Holds[2].Sources.HasValue);
             });
+            suite.Run("Network holds preserve local pose age and source provenance but never measured gaze or echo", () =>
+            {
+                var l = new PilotLiveQuality();
+                var held = Pose(seq: "2", rtt: ".1");
+                held["participant_eye_valid"] = held["operator_eye_valid"] = "true";
+                held["network_hold"] = held["held_over_500ms"] = "true";
+                held["pose_age_seconds"] = ".85";
+                l.Observe(2, held);
+                Check.Equal(1, l.NetworkHoldRows);
+                Check.Equal(0, l.UnknownHoldRows);
+                Check.Equal(1, l.Operator.Invalid);
+                Check.Equal(1, l.Joint.Invalid);
+                Check.Equal(1, l.Participant.Valid);
+                Check.Equal(0, l.FirstReplies.Count);
+                Check.Equal(1, l.Provenance.Count);
+                Check.Equal(1, l.Holds[2].Rows.Value);
+                held.Remove("network_hold");
+                l.Observe(2.01, held);
+                Check.Equal(1, l.UnknownHoldRows);
+                Check.Equal(1, l.NetworkHoldRows);
+            });
             suite.Run("Pilot Live measured false and missing signals have distinct denominators", () =>
             {
                 var l = new PilotLiveQuality();

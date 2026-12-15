@@ -88,6 +88,7 @@ namespace AvatarStroop.Tests
             PilotBlockAdmissionTests.Register(suite);
             YokedTrajectoryTests.Register(suite);
             PilotWozLinkTests.Register(suite);
+            PilotPromptTests.Register(suite);
             PilotRecordingAnalysisTests.Register(suite);
             PilotGazeAnalysisTests.Register(suite);
             PreviewFlowTests.Register(suite);

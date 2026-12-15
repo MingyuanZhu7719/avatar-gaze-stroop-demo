@@ -1,6 +1,7 @@
 using System;
 using System.Globalization;
 using AvatarStroop.Core;
+using AvatarStroop.Runtime;
 using UnityEngine;
 
 namespace AvatarStroop.Unity
@@ -18,7 +19,7 @@ namespace AvatarStroop.Unity
         int pilotRecordingChoice=-1;
         Transform pilotDivider,pilotSelection,pilotScale;
         TextMesh[] pilotScaleValues;
-        public bool PilotOperatorGazeReady {get;set;}
+        static readonly Color PilotAttention = new Color(1f, .79f, .39f);
 
         static string PilotTaskName(PilotTask task) => AvatarStroop.Runtime.PilotStudySetup.TaskLabel(task);
 
@@ -37,10 +38,10 @@ namespace AvatarStroop.Unity
 
         public void ShowPilotRecordingChoice(int step)
         {
-            // Keep the software-choice v1 questions and both responses intact.
+            // Choice v2 discloses the visible task in addition to the Live pose.
             if(step==0)SetPilotNotice("Task recording","Save your anonymous task responses locally?",step);
             else if(step==1)SetPilotNotice("Eye tracking and Live sharing",
-                "Record gaze during formal blocks and share head/gaze with the observer during Live?",step);
+                "Record formal gaze and share head, gaze and the current task with the observer during Live?",step);
             else throw new ArgumentOutOfRangeException("step");
         }
 
@@ -96,7 +97,15 @@ namespace AvatarStroop.Unity
             ClearPilotPanel(area,!pilotObserver&&!trial);
             if(trial){RefreshPilotHints();return;}
             HidePilotTaskContent();
-            if(pilotObserver){LayoutPilotObserver(area,notice);return;}
+            if(pilotObserver)
+            {
+                RefreshStudioBoard(notice);
+                // Keep all four rows of backpacks above the status strip.
+                if(pilotPeer?.Phase==nameof(PilotPhase.Formal) && pilotPeer.SharePose)
+                    area.y-=area.height*.20f;
+                LayoutPilotObserver(area,notice);
+                return;
+            }
             if(notice){LayoutPilotNotice(area);return;}
             if(pilotSession==null)return;
 
@@ -122,6 +131,11 @@ namespace AvatarStroop.Unity
                         "Release all buttons.\nLook ahead. The countdown\nstarts when both are ready.");
                     break;
                 case PilotPhase.Countdown:
+                    if (pilotSession.IsBlockCountdown && pilotSession.CountdownRemaining <= 0)
+                    {
+                        LayoutPilotPage(area, "Synchronising", "Waiting for the operator.", "Look ahead and keep buttons released.");
+                        break;
+                    }
                     PilotNumber(area,Math.Max(1,Math.Ceiling(pilotSession.CountdownRemaining)).ToString("0",CultureInfo.InvariantCulture));
                     PilotLine(phaseText,pilotSession.EyeRecordingRequested?"Block starts in":"Practice exam starts in",area,PilotTitle,.090f,PilotAccent,true);
                     PilotLine(messageText,PilotTaskName(pilotSession.Task),area,new Rect(.06f,.65f,.88f,.14f),.09f,Color.white,true);
@@ -241,8 +255,8 @@ namespace AvatarStroop.Unity
             PilotLine(previewInputText,controls,area,new Rect(.055f,.775f,.89f,.21f),.068f,Color.white);
         }
 
-        // A protocol phase is the only remote text the observer needs. Do
-        // not surface arbitrary network text or condition/task identifiers.
+        // Only fixed phase and readiness labels reach the observer. Do not
+        // surface arbitrary network text or condition/task identifiers.
         internal static string PilotObserverActivity(string phase)
         {
             switch(phase)
@@ -265,29 +279,56 @@ namespace AvatarStroop.Unity
             }
         }
 
-        void LayoutPilotObserver(Rect area,bool notice)
+        void PilotReadinessRow(Rect area, float y, TextMesh label, TextMesh value, string roleName, PilotReadiness state)
         {
-            string title=pilotPeer==null?"Observer":PilotObserverActivity(pilotPeer.Phase);
-            string detail=pilotPeer==null?"Waiting for a current\nparticipant signal.":
-                pilotPeer.SharePose?"Observe naturally.\nDo not give hints.":"Status only.\nNo participant view.";
-            if(pilotPeer?.Phase==nameof(PilotPhase.BlockReady))
+            var colour = state == PilotReadiness.Ready ? PilotAccent :
+                state == PilotReadiness.Unknown || state == PilotReadiness.Resting ||
+                state == PilotReadiness.Setup ? PilotHint : PilotAttention;
+            PilotLine(label, roleName, area, new Rect(.04f, y, .365f, .087f), .072f, PilotHint);
+            PilotLine(value, PilotReadinessRules.Caption(state), area, new Rect(.42f, y, .545f, .087f), .076f, colour);
+        }
+
+        void LayoutPilotObserver(Rect area, bool notice)
+        {
+            // Keep the existing camera-relative strip below the participant's
+            // face. The two status values have fixed positions and text labels.
+            if (notice || pilotPeer?.Phase == nameof(PilotPhase.Ended))
             {
-                if(pilotPeer.SharePose&&!PilotOperatorGazeReady)title="Check your eye tracking";
-                else if(pilotPeer.SharePose&&!pilotPeer.EyeValid)title="Check participant gaze";
-                detail="Look ahead.\nStarts when both are ready.";
+                PositionBacking(footerBacking, area, new Rect(.01f, .82f, .98f, .37f), true);
+                PilotLine(phaseText, notice ? pilotNoticeTitle : "Session ended", area,
+                    new Rect(.05f, .841f, .9f, .09f), .078f, PilotAccent);
+                PilotLine(messageText, notice ? pilotNoticeBody : "You may remove the headset.", area,
+                    new Rect(.05f, .95f, .9f, .21f), .073f, Color.white);
+                return;
             }
-            else if(pilotPeer?.Phase==nameof(PilotPhase.Countdown)&&pilotPeer.CountdownSeconds>=1&&pilotPeer.CountdownSeconds<=5)
+
+            var remote = pilotParticipantDelayed ? PilotReadiness.Syncing :
+                pilotPeer?.ParticipantReadiness ?? PilotReadiness.Unknown;
+            bool delayed = pilotParticipantDelayed || pilotPeer?.ParticipantLinkDelayed == true;
+            string title = PilotObserverActivity(pilotPeer?.Phase);
+            string hint = pilotPeer == null ? "Waiting for participant." :
+                pilotPeer.SharePose ? "Observe naturally. No hints." : "Status only. No participant view.";
+            if (delayed)
             {
-                // Mirror the participant's current number. A second observer
-                // timer could continue after the participant cancels the start.
-                title="Block starts in "+pilotPeer.CountdownSeconds+" s";
-                if(pilotPeer.SharePose)detail="Keep looking ahead.\nDo not give hints.";
+                title = pilotParticipantDelayed ? "Waiting for updates" : "Return signal delayed";
+                hint = pilotPeer?.Phase == nameof(PilotPhase.Formal) ? "Task continues." : "Waiting for an update.";
             }
-            // Camera-relative and below the face. This leaves both eyes and
-            // the participant's mouth area clear in the neutral head pose.
-            PositionBacking(footerBacking,area,new Rect(.04f,.81f,.92f,.37f),true);
-            PilotLine(phaseText,notice?pilotNoticeTitle:title,area,new Rect(.08f,.835f,.84f,.09f),.078f,PilotAccent);
-            PilotLine(messageText,notice?pilotNoticeBody:detail,area,new Rect(.08f,.95f,.84f,.21f),.073f,Color.white);
+            else if (pilotPeer?.Phase == nameof(PilotPhase.BlockReady))
+                hint = "Starts when both are ready.";
+            else if (pilotPeer?.Phase == nameof(PilotPhase.Countdown) &&
+                pilotPeer.CountdownSeconds >= 1 && pilotPeer.CountdownSeconds <= 5)
+            {
+                // Mirror the participant's clock. Never run a second timer.
+                title = "Block starts in " + pilotPeer.CountdownSeconds + " s";
+                if (pilotPeer.SharePose) hint = "Keep looking ahead.";
+            }
+            PositionBacking(footerBacking, area, new Rect(0, .825f, 1f, .464f), true);
+            PilotLine(phaseText, title, area, new Rect(.04f, .842f, .92f, .092f), .08f,
+                delayed ? PilotAttention : Color.white);
+            PilotRule(area, .948f);
+            PilotReadinessRow(area, .968f, messageText, previewStatusText, "Participant", remote);
+            PilotReadinessRow(area, 1.064f, previewInputText, provisionalText, "Operator", pilotOperatorReadiness);
+            PilotLine(developmentBanner, hint, area, new Rect(.04f, 1.18f, .92f, .08f), .066f, PilotHint);
         }
 
         void HidePilotAnimationParts()

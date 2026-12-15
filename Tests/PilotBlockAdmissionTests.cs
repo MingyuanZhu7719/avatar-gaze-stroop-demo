@@ -1,4 +1,5 @@
 using System;
+using System.Linq;
 using AvatarStroop.Core;
 using AvatarStroop.Runtime;
 
@@ -91,7 +92,7 @@ namespace AvatarStroop.Tests
                     Check.True(session.CurrentTrial != null);
                 }
             });
-            suite.Run("Pilot admits ready and countdown replies through 500 ms in every condition", () =>
+            suite.Run("Pilot requires a current reply but does not cancel a delayed countdown in any condition", () =>
             {
                 foreach (PilotCondition condition in Enum.GetValues(typeof(PilotCondition)))
                 foreach (double age in new[] { .301, .457, .500, .501 })
@@ -114,8 +115,18 @@ namespace AvatarStroop.Tests
                     countdown.ReceivedAt -= age;
                     pose = gate.Advance(session, clock.Now, null, true, live, countdown);
                     Check.True((pose != null) == (fresh && live));
-                    Check.Equal(fresh ? PilotPhase.Formal : PilotPhase.BlockReady, session.Phase);
+                    Check.Equal(fresh ? PilotPhase.Formal : PilotPhase.Countdown, session.Phase);
                     Check.True((session.CurrentTrial != null) == fresh);
+                    if (!fresh)
+                    {
+                        Check.True(gate.LinkDelayed);
+                        clock.Advance(2);
+                        gate.Advance(session, clock.Now, null, true, live, null);
+                        Check.True(session.IsBlockCountdown && session.CurrentTrial == null);
+                        gate.Advance(session, clock.Now, null, true, live, Reply(session, clock));
+                        Check.True(session.Phase == PilotPhase.Formal && session.CurrentTrial != null);
+                        Check.True(!gate.LinkDelayed && session.BlockAttempt == 1);
+                    }
                 }
             });
             suite.Run("Pilot requires matching fresh readiness even in non-Live and rejects stale or wrong replies", () =>
@@ -181,7 +192,7 @@ namespace AvatarStroop.Tests
             });
             suite.Run("Lost readiness at the deadline cancels before first trial and restarts with a full countdown", () =>
             {
-                foreach (var fault in new[] { "pose", "input", "no_reply", "stale", "not_ready", "old_phase", "disconnected" })
+                foreach (var fault in new[] { "pose", "input", "not_ready", "old_phase", "disconnected" })
                 {
                     var clock = new ManualClock();
                     var session = Ready(clock, PilotCondition.Live);
@@ -192,8 +203,6 @@ namespace AvatarStroop.Tests
                     if (fault == "pose") peer.HeadValid = false;
                     if (fault == "not_ready") peer.OperatorReady = false;
                     if (fault == "old_phase") peer.Phase = "BlockReady";
-                    if (fault == "stale") peer.ReceivedAt -= .501;
-                    if (fault == "no_reply") peer = null;
                     gate.Advance(session, clock.Now, fault == "input" ? "Release trigger." : null,
                         fault != "disconnected", true, peer);
                     Check.True(gate.WaitReason != null && session.Phase == PilotPhase.BlockReady, fault);
@@ -202,6 +211,118 @@ namespace AvatarStroop.Tests
                     Check.True(session.IsBlockCountdown && session.BlockIndex == 0 && session.BlockAttempt == 1);
                     Check.Near(5, session.CountdownRemaining);
                 }
+            });
+            suite.Run("Live transport gaps preserve trials and deadlines, invalidate gaze, recover and reach the questionnaire", () =>
+            {
+                foreach (bool library in new[] { false, true })
+                foreach (var missing in new[] { "quiet", "dispatcher", "waiting" })
+                {
+                    var clock = new ManualClock();
+                    var session = Ready(clock, PilotCondition.Live, library);
+                    var gate = new PilotBlockAdmission();
+                    gate.Advance(session, clock.Now, null, true, true, Reply(session, clock));
+                    clock.Advance(5);
+                    gate.Advance(session, clock.Now, null, true, true, Reply(session, clock));
+                    var start = session.FormalStartTime.Value;
+                    var current = Reply(session, clock);
+                    current.OperatorReady = false;
+                    current.HeadRotation = Rotation.Identity;
+                    current.Position = new Vec3(0, 1.6, 0);
+                    current.EyeDirection = new Vec3(0, 0, 1);
+                    current.Sequence = 112;
+                    current.ApplicationRoundTripSeconds = .24;
+                    var trial = session.CurrentTrial;
+                    session.MarkPresented(trial.Id);
+                    var pose = gate.Advance(session, clock.Now, null, true, true, current);
+                    Check.True(pose == current);
+                    clock.Advance(.5);
+                    Check.True(gate.Advance(session, clock.Now, null, true, true, current).EyeValid);
+                    clock.Advance(.001);
+                    var status = missing == "quiet" ? current : missing == "dispatcher" ? null :
+                        new PilotPeerFrame { Phase = "Waiting", StateKey = "waiting", ReceivedAt = clock.Now };
+                    pose = gate.Advance(session, clock.Now, null, true, true, status);
+                    Check.True(pose.NetworkHeld && pose.HeadValid && !pose.EyeValid && !pose.OperatorReady);
+                    Check.Near(1.6, pose.Position.Y);
+                    Check.True(pose.Sequence == current.Sequence && pose.ReceivedAt == current.ReceivedAt);
+                    Check.True(current.EyeValid && !pose.ApplicationRoundTripSeconds.HasValue);
+                    Check.True(session.LiveEyeFallback && !session.LiveDegraded && gate.LinkDelayed);
+                    Check.True(session.CurrentTrial == trial && session.FormalStartTime == start);
+                    Check.True(session.SubmitPad(trial.ExpectedPad.Value));
+                    clock.Advance(3);
+                    Check.True(gate.Advance(session, clock.Now, null, true, true, status) == pose);
+                    Check.True(session.Phase == PilotPhase.Formal && session.LiveDegraded);
+                    Check.Near(session.Configuration.BlockSeconds - 3.501, session.BlockRemaining);
+                    session.MarkPresented(session.CurrentTrial.Id);
+                    Check.True(session.SubmitPad(session.CurrentTrial.ExpectedPad.Value));
+                    var recovered = Reply(session, clock);
+                    recovered.OperatorReady = false;
+                    recovered.Sequence = 113;
+                    Check.True(gate.Advance(session, clock.Now, null, true, true, recovered) == recovered);
+                    Check.True(!gate.LinkDelayed && !session.LiveEyeFallback && session.LiveDegraded);
+                    Check.True(session.Events.Any(e => e.Kind == "live_eye_fallback" && e.Fields["reason"] == "operator_network_gap"));
+                    clock.Advance(session.BlockRemaining + .01);
+                    gate.Advance(session, clock.Now, null, true, true, null);
+                    Check.True(session.Phase == PilotPhase.Celebration);
+                    Check.True(!session.Events.Any(e => e.Kind == "block_interrupted" || e.Kind == "replacement_queued"));
+                    clock.Advance(6.1);
+                    gate.Advance(session, clock.Now, null, true, true, null);
+                    Check.Equal(PilotPhase.Questionnaire, session.Phase);
+                }
+            });
+            suite.Run("A short Live hold restores measured gaze without degrading the block", () =>
+            {
+                var clock = new ManualClock();
+                var session = Ready(clock, PilotCondition.Live);
+                var gate = new PilotBlockAdmission();
+                gate.Advance(session, clock.Now, null, true, true, Reply(session, clock));
+                clock.Advance(5.01);
+                var pose = gate.Advance(session, clock.Now, null, true, true, Reply(session, clock));
+                clock.Advance(.701);
+                Check.True(gate.Advance(session, clock.Now, null, true, true, pose).NetworkHeld);
+                clock.Advance(.2);
+                Check.True(gate.Advance(session, clock.Now, null, true, true, Reply(session, clock)).EyeValid);
+                Check.True(!session.LiveEyeFallback && !session.LiveDegraded && session.BlockAttempt == 1);
+            });
+            suite.Run("An invalid head, changed key or actual room loss never borrows the last pose", () =>
+            {
+                foreach (var fault in new[] { "head", "key", "room", "future", "condition", "wrong_stale", "invalid_stale" })
+                {
+                    var clock = new ManualClock();
+                    var session = Ready(clock, PilotCondition.Live);
+                    var gate = new PilotBlockAdmission();
+                    gate.Advance(session, clock.Now, null, true, true, Reply(session, clock));
+                    clock.Advance(5.1);
+                    gate.Advance(session, clock.Now, null, true, true, Reply(session, clock));
+                    var peer = Reply(session, clock);
+                    if (fault == "key") peer.StateKey += ":wrong";
+                    if (fault == "head") peer.HeadValid = false;
+                    if (fault == "future") peer.ReceivedAt += 1;
+                    if (fault == "condition" || fault == "wrong_stale") peer.Condition = "NoAvatar";
+                    if (fault == "invalid_stale") peer.HeadValid = false;
+                    if (fault.EndsWith("_stale", StringComparison.Ordinal)) peer.ReceivedAt -= 2;
+                    Check.True(gate.Advance(session, clock.Now, null, fault != "room", true, peer) == null);
+                    Check.True(session.Phase == PilotPhase.Rest && !gate.LinkDelayed);
+                }
+            });
+            suite.Run("Two independent readiness labels distinguish release, local focus, gaze and head-only operation", () =>
+            {
+                var clock = new ManualClock();
+                var session = Ready(clock, PilotCondition.Live);
+                var ready = PilotReadiness.Ready;
+                Check.Equal(PilotReadiness.Headset, PilotReadinessRules.Equipment(false, false, false));
+                Check.Equal(PilotReadiness.Focus, PilotReadinessRules.Equipment(true, false, false));
+                Check.Equal(PilotReadiness.ExitPrompt, PilotReadinessRules.Equipment(true, true, true));
+                Check.Equal(PilotReadiness.Controller, PilotReadinessRules.Participant(session, ready, false, false, true));
+                Check.Equal(PilotReadiness.ReleaseButtons, PilotReadinessRules.Participant(session, ready, false, true, true));
+                Check.Equal(PilotReadiness.CheckGaze, PilotReadinessRules.Participant(session, ready, true, false, false));
+                Check.Equal(ready, PilotReadinessRules.Participant(session, ready, true, false, true));
+                Check.Equal(PilotReadiness.CheckGaze, PilotReadinessRules.Operator(Reply(session, clock), ready, false));
+                session.BeginBlock();
+                Check.Equal(PilotReadiness.HeadOnly, PilotReadinessRules.Operator(Reply(session, clock), ready, false));
+                Check.Equal(PilotReadiness.HeadOnly, PilotReadinessRules.Participant(session, ready, true, false, false));
+                session = Ready(clock, PilotCondition.NoAvatar);
+                Check.Equal(ready, PilotReadinessRules.Participant(session, ready, true, false, false));
+                Check.Equal(ready, PilotReadinessRules.Operator(Reply(session, clock), ready, false));
             });
             suite.Run("Pilot Live replacement still requires full stable recovery", () =>
             {
