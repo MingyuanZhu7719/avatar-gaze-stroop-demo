@@ -1,4 +1,4 @@
-# Vive-Study 3.6.1 offline analysis
+# Vive-Study 3.6.2 offline analysis
 
 ## Review a session
 
@@ -29,9 +29,11 @@ The command line uses the same analysis as the desktop application. Omit `--clip
 
 ## Check presentation version before combining sessions
 
-Inspect the configuration fields "`presentation_version`" and "`operator_prompt_policy`" in the original session CSV. Version 3.6.1 uses "`seminar-room-2-snow-metaperson-5`" with "`formal_live_only`". Version 3.6.0 used "`seminar-room-1-metaperson-5`". The Operator can see the current stimulus during formal Live trials, including source-library recordings. The rule does not certify that a particular frame arrived or that the Operator looked at it. A change of stimulus can reveal response timing. The protocol sends no response, score, hover, correctness or questionnaire answer to the Operator.
+Inspect the configuration fields "`presentation_version`" and "`operator_prompt_policy`" in the original session CSV. Version 3.6.2 uses "`seminar-room-3-wall-metaperson-5`" with a wall-mounted status display, closer stations and enlarged faces. The session configuration includes "`tracking_frame`" for this layout. Version 3.6.1 used "`seminar-room-2-snow-metaperson-5`" with "`formal_live_only`". Version 3.6.0 used "`seminar-room-1-metaperson-5`". The Operator can see the current stimulus during formal Live trials, including source-library recordings. The rule does not certify that a particular frame arrived or that the Operator looked at it. A change of stimulus can reveal response timing. The protocol sends no response, score, hover, correctness or questionnaire answer to the Operator.
 
 Check `frame_qc.csv` for `recorded_frame_hz` and `avatar_minus_head_mean_m`. The first measures the cadence of recorded render frames. The second is the mean visible avatar eye height minus the participant headset height in metres, counting paired virtual positions once per usable frame. Positive values indicate an elevated avatar. Compare eye levels, check for drift and inspect the actual view on both headsets. Neither measurement establishes physiological eye-tracking accuracy.
+
+Collect new independent sources for `seminar-close-pair-v1`. Keep the two layouts separate when interpreting gaze and task contrasts. A turn towards the rear display during Live can shift observer attention. Standardize the observer instructions and verify the new eye and face regions on the hardware.
 
 The trajectory coordinate check reads `tracking_frame` in the render stream. A legacy stream without this field uses `geometry_version`. Compare the visible room and avatar separately. A matching source and a terminal marker do not establish that the setup was suitable for replay.
 

@@ -6,6 +6,11 @@ namespace AvatarStroop.Unity
 {
     public sealed partial class WorldSpaceExperimentView
     {
+        // Both roles use the same mesh. A 65.6 mm rendered eye separation
+        // keeps the pupils readable at the closer stations. Scaling the head
+        // parent includes eyes, teeth, hair and all five gaze proxies.
+        const float HeadScale=1.14f;
+        const float BodyWidth=1.10f;
         Transform studioBody, studioContact;
         Material studioFace;
         static readonly int TrunkInHead=Shader.PropertyToID("_TrunkInHead");
@@ -30,6 +35,7 @@ namespace AvatarStroop.Unity
             {
                 Vector3 left=ReadVector(input),right=ReadVector(input);
                 modelEyeCentre=(left+right)*.5f;
+                avatarHead.localScale=Vector3.one*HeadScale;
                 leftEye.localPosition=left-modelEyeCentre;
                 rightEye.localPosition=right-modelEyeCentre;
                 for(int i=0;i<textures.Length;i++)
@@ -56,7 +62,7 @@ namespace AvatarStroop.Unity
                     throw new InvalidDataException("Unexpected person mesh data");
             }
             var contact=Primitive("Foot contact",PrimitiveType.Quad,avatarRoot,
-                Vector3.zero,new Vector3(1.13f,.75f,1),Color.white);
+                Vector3.zero,new Vector3(1.13f*BodyWidth,.75f*BodyWidth,1),Color.white);
             studioContact=contact.transform;
             var shadow=StudioMaterial("StudioShadow");
             shadow.color=new Color(.018f,.021f,.021f,.57f);
@@ -99,13 +105,13 @@ namespace AvatarStroop.Unity
                 facing=Quaternion.RotateTowards(facing,target,Mathf.Max(0,yaw-36f));
             }
             var height=Mathf.Clamp((eyes.y-.008f)/(modelEyeCentre.y+.026f),.68f,1.23f);
-            var refPoint=new Vector3(modelEyeCentre.x,modelEyeCentre.y*height,modelEyeCentre.z);
-            studioBody.localScale=new Vector3(1,height,1);
+            studioBody.localScale=new Vector3(BodyWidth,height,BodyWidth);
+            var refPoint=Vector3.Scale(modelEyeCentre,studioBody.localScale);
             studioBody.SetPositionAndRotation(eyes-facing*refPoint,facing);
             var trunk=avatarHead.worldToLocalMatrix*studioBody.localToWorldMatrix*Matrix4x4.Translate(modelEyeCentre);
             studioFace.SetMatrix(TrunkInHead,trunk);
             studioFace.SetMatrix(TrunkNormal,trunk.inverse.transpose);
-            var feet=studioBody.position+facing*new Vector3(-.032f,0,.056f);
+            var feet=studioBody.TransformPoint(new Vector3(-.032f,0,.056f));
             feet.y=.009f;
             studioContact.SetPositionAndRotation(feet,facing*Quaternion.Euler(90,0,0));
         }

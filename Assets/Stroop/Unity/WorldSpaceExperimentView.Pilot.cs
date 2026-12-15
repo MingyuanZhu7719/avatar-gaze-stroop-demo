@@ -71,7 +71,11 @@ namespace AvatarStroop.Unity
         void CapturePilotObserverReference()
         {
             RequireLayout();if(pilotObserverReferenceSet)return;
-            pilotObserverEyeReference=TaskDisplayPosition+Vector3.right*1.25f;
+            // A shorter shared baseline increases angular eye separation in
+            // both headsets without zooming the task or moving a received pose.
+            // Keep the partner at the same bearing relative to the stimulus.
+            var boardSide=TaskDisplayPosition+Vector3.right*1.25f;
+            pilotObserverEyeReference=Vector3.Lerp(PilotParticipantEyePosition,boardSide,.75f);
             pilotOriginalAvatarPosition=avatarRoot.position;pilotOriginalAvatarRotation=avatarRoot.rotation;
             pilotOriginalHeadLocalPosition=avatarHead.localPosition;pilotOriginalHeadLocalRotation=avatarHead.localRotation;
             Vector3 toward=PilotParticipantEyePosition-pilotObserverEyeReference;toward.y=0;
@@ -98,6 +102,7 @@ namespace AvatarStroop.Unity
             HidePilotPerson();
             ConfigureStudioBoard(isOperator);
             EnsureHudLayout();
+            ConfigurePilotWall(isOperator);
             avatarRoot.SetPositionAndRotation(pilotOriginalAvatarPosition,pilotOriginalAvatarRotation);
             avatarHead.localPosition=pilotOriginalHeadLocalPosition;avatarHead.localRotation=pilotOriginalHeadLocalRotation;
             if(isOperator)
@@ -242,7 +247,7 @@ namespace AvatarStroop.Unity
             avatarHead.rotation=q;
             Vector3 eyeOffset=(leftEye.localPosition+rightEye.localPosition)*.5f;
             var eyeCentre=new Vector3((float)position.X,(float)position.Y,(float)position.Z);
-            avatarHead.position=eyeCentre-q*eyeOffset;
+            avatarHead.position=eyeCentre-avatarHead.TransformVector(eyeOffset);
             PoseStudioPerson(eyeCentre);
             if(eyeValid)
             {
@@ -267,7 +272,7 @@ namespace AvatarStroop.Unity
         {
             var result=new Dictionary<string,string> {
                 {"aoi_schema","pilot-exclusive-surface-proxy-v1"},{"aoi_category","invalid"},
-                {"aoi_reason","invalid_ray"},{"aoi_accuracy","unvalidated"},{"geometry_version",PilotSceneVersion},{"tracking_frame",GeometryVersion},
+                {"aoi_reason","invalid_ray"},{"aoi_accuracy","unvalidated"},{"geometry_version",PilotSceneVersion},{"tracking_frame",PilotConfiguration.TrackingFrame},
                 {"render_frame",eyeAoiLastRenderFrame.ToString(CultureInfo.InvariantCulture)},
                 {"render_unity_seconds",eyeAoiLastRenderUnitySeconds.HasValue?eyeAoiLastRenderUnitySeconds.Value.ToString("R",CultureInfo.InvariantCulture):""},
                 {"task_revision",presentationRevision.ToString(CultureInfo.InvariantCulture)},

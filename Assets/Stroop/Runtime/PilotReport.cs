@@ -11,7 +11,7 @@ namespace AvatarStroop.Runtime
     // All values from a recording are text, never markup, classes or link targets.
     internal sealed partial class PilotReport : StudyReportPage
     {
-        internal const string Version = "3.6.1";
+        internal const string Version = "3.6.2";
         static string Diff(double? s) => !s.HasValue ? "—" : (s > 0 ? "+" : "") + Ms(s);
         static string TaskName(string task)
         {
@@ -164,7 +164,7 @@ namespace AvatarStroop.Runtime
             var native = sessions.SelectMany(s => s.Eye).Where(q => q.Kind == "eye_acquisition").ToList();
             var messages = new List<string>();
             if (sessions.Select(s => new { scene = Get(s.Configuration, "presentation_version"),
-                    policy = Get(s.Configuration, "operator_prompt_policy") }).Distinct().Count() > 1)
+                    frame = Get(s.Configuration, "tracking_frame"), policy = Get(s.Configuration, "operator_prompt_policy") }).Distinct().Count() > 1)
                 messages.Add("The presentation or observer visibility settings differ across sessions. Check each source before pooling results.");
             if (library)
                 messages.Add("Source recordings supply Yoked clips and are excluded from paired Live–Yoked comparisons.");
@@ -228,10 +228,12 @@ namespace AvatarStroop.Runtime
                 " · Practice exam ", a.Trials.Count(t => t.Get("learning_stage") == "practice_exam" && t.Correct == true), " / ",
                 a.Trials.Count(t => t.Get("learning_stage") == "practice_exam"), " correct. Training is excluded from formal performance.</p>");
             string scene = Get(a.Configuration, "presentation_version");
+            string frame = Get(a.Configuration, "tracking_frame");
             string policy = Get(a.Configuration, "operator_prompt_policy");
             if (scene.Length > 0 || policy.Length > 0)
                 Add("<p class='sub'>Presentation <code>", H(scene.Length == 0 ? "unreported" : scene),
-                    "</code> · Observer view · ", policy == "formal_live_only" ?
+                    "</code>", frame.Length == 0 ? "" : " · Tracking frame <code>" + H(frame) + "</code>",
+                    " · Observer view · ", policy == "formal_live_only" ?
                     "Current stimulus during formal Live trials only" : H(policy.Length == 0 ? "unreported" : policy), ".</p>");
             foreach (var b in a.Audit.Where(x => x.Terminal == "block_interrupted"))
                 Note(TaskName(b.Task) + " / " + Identity(b) + " interrupted. " + Interruption(b.Reason), true);

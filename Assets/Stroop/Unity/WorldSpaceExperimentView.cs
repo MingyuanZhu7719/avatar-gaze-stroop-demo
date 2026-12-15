@@ -641,10 +641,11 @@ namespace AvatarStroop.Unity
             if(warningRoot == null) return;
             // Called on every Quest diagnostic update, so parenting work is conditional
             // and the banner lookup tolerates a scene authored before it existed.
-            var parent = HasWorldFixedMenu?contentRoot:presentationCamera.transform;
+            bool wall=pilotViewActive&&pilotObserver;
+            var parent = wall?studioRoot:HasWorldFixedMenu?contentRoot:presentationCamera.transform;
             if(warningRoot.parent != parent) warningRoot.SetParent(parent,false);
-            warningRoot.localPosition=HasWorldFixedMenu?FixedMenuPosition:new Vector3(0,0,HudDistance);
-            warningRoot.localRotation=Quaternion.identity;
+            warningRoot.localPosition=wall?PilotWallCentre:HasWorldFixedMenu?FixedMenuPosition:new Vector3(0,0,HudDistance);
+            warningRoot.localRotation=wall?Quaternion.Euler(0,180,0):Quaternion.identity;
             warningRoot.localScale=Vector3.one;
             var banner = warningRoot.Find("PermanentDevelopmentBanner");
             if(banner == null)

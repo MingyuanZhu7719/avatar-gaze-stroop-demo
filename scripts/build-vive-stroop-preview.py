@@ -22,7 +22,7 @@ rehearsal = load("vive_rehearsal_build", "build-vive-eye-preview.py")
 photon = load("vive_woz_photon_sdk", "photon-sdk.py")
 PILOT_PROTOCOL = "contingency-pilot-v1"
 PILOT_MARKER = "contingency-pilot.enabled"
-PILOT_PRODUCT_VERSION = "3.6.1"
+PILOT_PRODUCT_VERSION = "3.6.2"
 
 
 def recording_options(controlled, legacy, woz, participant, pilot=False):
@@ -96,7 +96,8 @@ def recording_manifest(controlled=False, legacy=False, woz=False, participant=Fa
                       available_conditions=["Live", "Yoked", "SustainedGaze", "NoAvatar"],
                       recording_scope="explicit participant choices; local pilot CSV plus optional source trajectories; no legacy A/B/C/D relabeling",
                       woz_observer_task_visibility="formal_live_only",
-                      avatar_model="MetaPerson-5", pilot_scene="seminar-room-2-snow-metaperson-5",
+                      avatar_model="MetaPerson-5", pilot_scene="seminar-room-3-wall-metaperson-5",
+                      tracking_frame="seminar-close-pair-v1", operator_status="rear_wall",
                       eye_recording_policy="formal_windows_only_no_tutorial_or_exam",
                       protocol_frozen=False, hardware_validated=False, network_default=False,
                       coverage_scope="pilot implementation; physical two-PC/headset acceptance and fine eye accuracy remain unverified")
@@ -132,6 +133,7 @@ def start_here_text(controlled=False, legacy=False, guide="", woz=False, partici
                 "3. Use Tasks and settings to change Ink colour, Word meaning, Same direction, Opposite direction or Visual search (backpacks).\n"
                 "   After manual pairing the station remembers task and observer settings, but never the participant, slot, clips or room.\n"
                 "4. For Study, choose Assign clips and Browse or paste a path. Each task needs a matching independently acquired source clip.\n"
+                "   Use Live clips from this station layout. Earlier versions placed the observer farther away.\n"
                 "   Optional: prepare session-plan.csv beside this guide before startup using session-plan.example.csv as a template.\n"
                 "   The plan supplies the assignment for each ID. Select Enter manually to use editable settings instead.\n"
                 "5. Check the assigned order and select Join room to validate the files and connect.\n"
@@ -140,6 +142,7 @@ def start_here_text(controlled=False, legacy=False, guide="", woz=False, partici
                 "   Eye recording is limited to formal windows. After passing the exam or finishing a rest, press and release Trigger in the headset.\n"
                 "   Both headsets must be tracked and focused. Release all buttons. The five-second countdown starts automatically\n"
                 "   when both sides are ready. Restoring a lost headset or controller starts a fresh countdown.\n"
+                "   Check both readiness rows and the timer on the wall to the left of the participant in the operator view.\n"
                 "   The operator sees the current task on the board only during a formal Live block. Turn towards the board to see it.\n"
                 "   No answers, results, controller selections or questionnaire responses are shared. Do not give cues.\n"
                 "   Start Live with both gaze signals ready. During Live, eye loss uses head direction and answers continue.\n"

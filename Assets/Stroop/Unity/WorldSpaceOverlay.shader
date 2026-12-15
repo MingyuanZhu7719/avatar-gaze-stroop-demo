@@ -4,11 +4,14 @@ Shader "AvatarStroop/WorldSpaceOverlay"
     {
         _MainTex ("Font or white texture", 2D) = "white" {}
         _Color ("Tint", Color) = (1,1,1,1)
+        // Legacy overlays draw over everything. The operator's room display
+        // uses LessEqual so nearer geometry can occlude its text and fill.
+        [Enum(UnityEngine.Rendering.CompareFunction)] _DepthTest ("Depth test", Float) = 8
     }
     SubShader
     {
         Tags { "Queue"="Overlay" "RenderType"="Transparent" "IgnoreProjector"="True" }
-        Lighting Off Cull Off ZWrite Off ZTest Always
+        Lighting Off Cull Off ZWrite Off ZTest [_DepthTest]
         Blend SrcAlpha OneMinusSrcAlpha
         Pass
         {

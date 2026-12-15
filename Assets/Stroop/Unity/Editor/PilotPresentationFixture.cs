@@ -45,8 +45,8 @@ namespace AvatarStroop.Unity.Editor
         {return view.GetComponentsInChildren<Transform>(true).FirstOrDefault(x=>x.name==name);}
         static string VisibleText(WorldSpaceExperimentView view)
         {
-            // Participant prompts are world fixed. The operator strip follows
-            // the camera, which is deliberately outside the classroom root.
+            // Include the camera in this check so a stale floating overlay
+            // cannot evade prompt and sharing checks.
             var labels=view.GetComponentsInChildren<TextMesh>(true).Union(view.PilotCamera.GetComponentsInChildren<TextMesh>(true));
             return String.Join("\n",labels.Where(x=>x.gameObject.activeInHierarchy&&x.GetComponent<Renderer>().enabled).Select(x=>x.text));
         }
@@ -102,6 +102,89 @@ namespace AvatarStroop.Unity.Editor
             }
             else session.SubmitPad(correct?session.CurrentTrial.ExpectedPad.Value:(Colour)(((int)session.CurrentTrial.ExpectedPad.Value+1)%4));
         }
+        static void CheckPartner(WorldSpaceExperimentView view,Vector3 target)
+        {
+            var left=Named(view,"LeftEye");var right=Named(view,"RightEye");
+            var from=view.PilotCamera.transform.position;
+            Require(Vector3.Distance((left.position+right.position)*.5f,target)<.0001f,
+                "scaling displaced the eyes from the shared head pose");
+            Require(Mathf.Abs(Vector3.Distance(left.position,right.position)-.0656f)<.0001f,"incorrect eye separation");
+            Require(Mathf.Abs(Vector3.Angle(left.position-from,right.position-from)-2.203f)<.02f,
+                "face-on eye separation changed in one headset");
+            Require(Mathf.Abs(Named(view,"Shoes").GetComponent<Renderer>().bounds.min.y-.008f)<.003f &&
+                Mathf.Abs(Named(view,"Foot contact").position.y-.009f)<.001f,"feet detached from floor");
+            foreach(var eye in new[]{left,right})
+            {
+                var proxy=eye.Find("Eye proxy");
+                Require(Vector3.Distance(proxy.position,eye.position)<.0001f &&
+                    Mathf.Abs(proxy.lossyScale.x-.0342f)<.0001f,"eye AOI lost the enlarged eye");
+                Require(Vector3.Dot(eye.forward,(from-target).normalized)>.9999f,"direct gaze axis changed");
+            }
+        }
+
+        static void CheckWall(WorldSpaceExperimentView view)
+        {
+            var frame=Named(view,"Observer wall display");
+            Require(frame!=null && frame.gameObject.activeInHierarchy,"rear wall display missing");
+            var screen=frame.parent;
+            Require(screen.parent==Named(view,"SeminarRoom") && !screen.IsChildOf(view.PilotCamera.transform) &&
+                Mathf.Abs(screen.position.z+3.255f)<.001f && Vector3.Dot(screen.forward,Vector3.back)>.9999f,
+                "status is detached from the rear wall");
+            foreach(var r in screen.GetComponentsInChildren<MeshRenderer>())
+            {
+                if(!r.enabled || r.transform==frame)continue;
+                Require(r.sharedMaterial.HasProperty("_DepthTest") &&
+                    r.sharedMaterial.GetInt("_DepthTest")== (int)UnityEngine.Rendering.CompareFunction.LessEqual,
+                    r.name+" can show through the participant");
+                // All corners of each active element must fit in the physical display.
+                var bounds=r.localBounds;
+                for(int x=-1;x<=1;x+=2)for(int y=-1;y<=1;y+=2)
+                {
+                    var corner=bounds.center+Vector3.Scale(bounds.extents,new Vector3(x,y,0));
+                    var point=frame.InverseTransformPoint(r.transform.TransformPoint(corner));
+                    Require(Mathf.Abs(point.x)<.501f && Mathf.Abs(point.y)<.501f && point.z<-.5f,
+                        r.name+" extends off the rear display");
+                }
+            }
+        }
+
+        static void CheckObserverMotion(WorldSpaceExperimentView view)
+        {
+            var camera=view.PilotCamera.transform;
+            var position=camera.position;var facing=camera.rotation;
+            var target=WorldSpaceExperimentView.PilotParticipantEyePosition;
+            var direct=(position-target).normalized;
+            var q=Quaternion.LookRotation(direct,Vector3.up);
+            var pose=new Vec3(target.x,target.y,target.z);
+            var head=new Rotation(q.x,q.y,q.z,q.w);
+            view.ApplyPilotAvatar(pose,head,new Vec3(direct.x,direct.y,direct.z),true,true,true);
+            CheckPartner(view,target);
+            Render(view,"observer-eye-contact");
+            // Change just the eyes. The gaze sent by the other client must
+            // not turn the head, move the screen or change the camera.
+            var glance=Quaternion.Euler(0,-20,0)*direct;
+            view.ApplyPilotAvatar(pose,head,new Vec3(glance.x,glance.y,glance.z),true,true,true);
+            Require(Vector3.Dot(view.AvatarHead.forward,direct)>.9999f &&
+                Vector3.Dot(Named(view,"LeftEye").forward,glance)>.9999f &&
+                Vector3.Dot(Named(view,"RightEye").forward,glance)>.9999f,"a glance changed head orientation");
+            Render(view,"observer-glance");
+
+            var screen=Named(view,"Observer wall display").parent;
+            var fixedCentre=screen.position;var fixedRotation=screen.rotation;
+            var before=view.PilotCamera.WorldToViewportPoint(fixedCentre);
+            Require(before.x>.1f && before.x<.36f && before.y>.5f,"status is not on the left rear panels");
+            camera.position+=new Vector3(.14f,.08f,-.12f);
+            camera.rotation=Quaternion.LookRotation(fixedCentre-camera.position,Vector3.up);
+            view.SetPilotOperatorState(new PilotPeerFrame{Phase="Formal",Task="InkColour",SharePose=true,
+                BlockSecondsRemaining=93,HeadValid=true,ParticipantReadiness=PilotReadiness.Ready},PilotReadiness.Ready);
+            Render(view,"observer-wall");
+            CheckWall(view);
+            var after=view.PilotCamera.WorldToViewportPoint(screen.position);
+            Require((screen.position-fixedCentre).sqrMagnitude<.000001f&&Quaternion.Angle(screen.rotation,fixedRotation)<.01f &&
+                after.x-before.x>.14f&&VisibleText(view).Contains("1:33 left"),"status followed a moving headset or stopped updating");
+            camera.SetPositionAndRotation(position,facing);
+        }
+
         static void StudioChecks(WorldSpaceExperimentView view)
         {
             var camera=view.PilotCamera;
@@ -115,16 +198,23 @@ namespace AvatarStroop.Unity.Editor
             Require(skin.enabled&&skin.transform.parent==view.AvatarHead&&skin.GetComponent<MeshFilter>().sharedMesh.vertexCount>2000,"tracked face unavailable");
             Require(!Named(view,"HeadShape").GetComponent<Renderer>().enabled,"placeholder face still visible");
             var left=Named(view,"LeftEye");var right=Named(view,"RightEye");
-            Require(Mathf.Abs(Vector3.Distance(left.position,right.position)-.0575f)<.001f,"incorrect eye separation");
-            Require(Vector3.Distance((left.position+right.position)*.5f,anchor)<.0001f,"eye anchor shifted");
+            CheckPartner(view,anchor);
             foreach(var part in view.AvatarRoot.GetComponentsInChildren<Renderer>(true))
                 if(part.enabled)Require(part.sharedMaterial!=null&&part.sharedMaterial.shader.isSupported,"avatar shader unavailable");
-            Require(Mathf.Abs(originalPosition.y-anchor.y)<.0001f&&anchor.x>WorldSpaceExperimentView.TaskDisplayPosition.x+1,
-                "operator station is elevated or overlaps the participant board");
-            var shoes=Named(view,"Shoes").GetComponent<Renderer>();
-            Require(Mathf.Abs(shoes.bounds.min.y-.008f)<.003f&&
-                Mathf.Abs(Named(view,"Foot contact").position.y-.009f)<.001f,"feet detached from floor");
+            var board=WorldSpaceExperimentView.TaskDisplayPosition;
+            var baseline=board+Vector3.right*1.25f-originalPosition;
+            Require(Vector3.Distance(anchor-originalPosition,baseline*.75f)<.0001f &&
+                Mathf.Abs(originalPosition.y-anchor.y)<.0001f,"operator station changed height, bearing or distance");
+            // Check the actual projection at eye level, including the width
+            // of the avatar. A lateral offset alone cannot prove clearance.
+            var shoulder=anchor+view.PilotObserverFacing*Vector3.right*.30f;
+            var frameEdge=board+Vector3.right*.71f;
+            Require(camera.WorldToViewportPoint(shoulder).x>camera.WorldToViewportPoint(frameEdge).x,
+                "partner overlaps the participant task board");
+            Require(Named(view,"Observer wall display")==null,"operator status leaked into participant view");
             Render(view,"studio-participant");
+            camera.transform.rotation=Quaternion.LookRotation(anchor-originalPosition,Vector3.up);
+            Render(view,"participant-eye-contact");
             camera.fieldOfView=78;
             camera.transform.rotation=Quaternion.Euler(16,18,0);
             Render(view,"studio-full-length");
@@ -172,6 +262,9 @@ namespace AvatarStroop.Unity.Editor
             var toward=(point-camera.transform.position).normalized;
             Require(Vector3.Dot(toward,root.forward)>.99f,"operator sees the back of the task board");
             camera.transform.rotation=Quaternion.LookRotation(toward,Vector3.up);
+            CheckWall(view);
+            Require(!GeometryUtility.TestPlanesAABB(GeometryUtility.CalculateFrustumPlanes(camera),
+                Named(view,"Observer wall display").GetComponent<Renderer>().bounds),"status follows the turn to the board");
             var seen=new System.Collections.Generic.HashSet<int>();
             foreach(PilotTask task in Enum.GetValues(typeof(PilotTask)))
             {
@@ -556,6 +649,8 @@ namespace AvatarStroop.Unity.Editor
                 {
                     var fix=view.PilotGazeAoi(origin,(Named(view,name).position-origin).normalized,true);
                     Require(fix["aoi_category"]=="eyes",name+" centre classified as "+fix["aoi_category"]);
+                    Require(fix["tracking_frame"]==PilotConfiguration.TrackingFrame &&
+                        fix["geometry_version"]==PilotConfiguration.PresentationVersion,"AOI attribution used an older layout");
                 }
                 var cheek=view.AvatarHead.TransformPoint(new Vector3(.029f,-.046f,0));
                 Require(view.PilotGazeAoi(origin,(cheek-origin).normalized,true)["aoi_category"]=="remaining_face",
@@ -633,6 +728,7 @@ namespace AvatarStroop.Unity.Editor
                     Require(VisibleText(view).Contains(PilotReadinessRules.Caption(state)), "missing status " + state);
                     Readable(view, "previewStatusText", 17);
                     Readable(view, "provisionalText", 17);
+                    CheckWall(view);
                 }
                 ready.ParticipantReadiness = PilotReadiness.Ready;
                 view.SetPilotOperatorState(ready, PilotReadiness.Ready);
@@ -666,6 +762,8 @@ namespace AvatarStroop.Unity.Editor
                 Require(!view.PilotTrialVisible,"observer is allowed to respond");Render(view,"observer-participant");
                 Require(VisibleText(view).Contains("Block in progress")&&VisibleText(view).Contains("1:34 left")&&!VisibleText(view).Contains("InkColour"),"operator status leaked a task or omitted the phase");
                 Readable(view,"phaseText",17);Readable(view,"messageText",17);
+                CheckWall(view);
+                CheckObserverMotion(view);
                 CheckLiveBoard(view);
                 view.SetPilotOperatorState(new PilotPeerFrame{Phase="Formal",Task="VisualSearch",SharePose=false,
                     ParticipantReadiness=PilotReadiness.Ready},PilotReadiness.Ready);
@@ -674,6 +772,7 @@ namespace AvatarStroop.Unity.Editor
                 Require(VisibleText(view).Contains("Status only.")&&!VisibleText(view).Contains("VisualSearch"),"operator cannot distinguish status-only view");
                 view.SetPilotOperatorState(new PilotPeerFrame{Phase="Rest",InterruptedRest=true});
                 Require(VisibleText(view).Contains("Block interrupted")&&!VisibleText(view).Contains("1:34"),"operator missed interruption");
+                CheckWall(view);
                 Render(view,"observer-interrupted");
                 view.SetPilotOperatorState(new PilotPeerFrame{Phase="PrivatePayload",Condition="Yoked"});
                 Require(!VisibleText(view).Contains("PrivatePayload")&&VisibleText(view).Contains("Waiting for status"),"unknown network phase printed verbatim");
@@ -681,6 +780,16 @@ namespace AvatarStroop.Unity.Editor
                 Require(!VisibleText(view).Contains("Observe naturally."),"expired observer prompt remained live");
                 view.SetPilotOperatorState(new PilotPeerFrame { Phase = "Ended" });
                 Require(!VisibleText(view).Contains("Ready") && VisibleText(view).Contains("Session ended"), "stale readiness after session end");
+                CheckWall(view);
+                view.SetPilotNotice("Session stopped","Please speak with the researcher.");
+                CheckWall(view);
+                view.ConfigurePilotObserver(false);
+                view.ShowPilotRecordingChoice(0);
+                var backing=Named(view,"FixedWorldMenuBacking");
+                Require(!Named(view,"Observer wall display").gameObject.activeInHierarchy &&
+                    (backing.parent.position-WorldSpaceExperimentView.FixedMenuPosition).sqrMagnitude<.000001f &&
+                    backing.GetComponent<Renderer>().sharedMaterial.GetInt("_DepthTest")== (int)UnityEngine.Rendering.CompareFunction.Always &&
+                    !VisibleText(view).Contains("Session stopped"),"return to participant retained operator UI or depth state");
             }
 #if STROOP_XR_PREVIEW
             PilotLifecycle();

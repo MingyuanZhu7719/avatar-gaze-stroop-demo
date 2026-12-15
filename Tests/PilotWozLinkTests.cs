@@ -181,20 +181,21 @@ namespace AvatarStroop.Tests
                 Check.Throws<ArgumentException>(()=>PilotWozLink.Encode(incomplete));
             });
             suite.Run("Pilot peer roles and application version are isolated from legacy pairing",()=>{
-                var hello=new[]{"avatar-contingency-pilot-7","operator","00000000000000000000000000000001","peer-clock"};
+                var hello=new[]{"avatar-contingency-pilot-8","operator","00000000000000000000000000000001","peer-clock"};
                 Check.True(ViveWozPhotonSession.ValidPilotPeerHello(hello,true));Check.True(!ViveWozPhotonSession.ValidPilotPeerHello(hello,false));
                 Check.True(!ViveWozPhotonSession.ValidPeerHello(hello,true));
                 hello[0]="avatar-woz-photon-3";Check.True(ViveWozPhotonSession.ValidPeerHello(hello,true));Check.True(!ViveWozPhotonSession.ValidPilotPeerHello(hello,true));
+                hello[0]="avatar-contingency-pilot-7";Check.True(!ViveWozPhotonSession.ValidPilotPeerHello(hello,true));
                 hello[0]="avatar-contingency-pilot-6";Check.True(!ViveWozPhotonSession.ValidPilotPeerHello(hello,true));
                 hello[0]="avatar-contingency-pilot-5";Check.True(!ViveWozPhotonSession.ValidPilotPeerHello(hello,true));
                 hello[0]="avatar-contingency-pilot-4";Check.True(!ViveWozPhotonSession.ValidPilotPeerHello(hello,true));
                 hello[0]="avatar-contingency-pilot-3";Check.True(!ViveWozPhotonSession.ValidPilotPeerHello(hello,true));
                 hello[0]="avatar-contingency-pilot-2";Check.True(!ViveWozPhotonSession.ValidPilotPeerHello(hello,true));
                 hello[0]="avatar-contingency-pilot-1";Check.True(!ViveWozPhotonSession.ValidPilotPeerHello(hello,true));
-                foreach(var malformed in new[]{null,new string[0],new string[3],new[]{"avatar-contingency-pilot-7","operator","","clock"}})
+                foreach(var malformed in new[]{null,new string[0],new string[3],new[]{"avatar-contingency-pilot-8","operator","","clock"}})
                     Check.True(!ViveWozPhotonSession.ValidPilotPeerHello(malformed,true));
                 var legacy=ViveWozPhotonSession.Settings("unused","asia");var pilot=ViveWozPhotonSession.PilotSettings("unused","asia");
-                Check.Equal("avatar-woz-photon-3",legacy.AppVersion);Check.Equal("avatar-contingency-pilot-7",pilot.AppVersion);
+                Check.Equal("avatar-woz-photon-3",legacy.AppVersion);Check.Equal("avatar-contingency-pilot-8",pilot.AppVersion);
                 Check.Equal(Photon.Client.ConnectionProtocol.WebSocketSecure,pilot.Protocol);Check.True(!pilot.EnableProtocolFallback);
             });
             suite.Run("Pilot ready status and countdown have different senders and no non-Live coordinates",()=>{

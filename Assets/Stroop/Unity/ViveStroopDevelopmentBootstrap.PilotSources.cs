@@ -150,7 +150,7 @@ namespace AvatarStroop.Unity
                 var config = pilotSession.Configuration;
                 var metadata = new YokedClipMetadata("clip-" + Guid.NewGuid().ToString("N"),
                     config.ParticipantId, config.SessionId, pilotObserver, pilotSession.Task.ToString(),
-                    WorldSpaceExperimentView.GeometryVersion, config.BlockSeconds,
+                    PilotConfiguration.TrackingFrame, config.BlockSeconds,
                     "participant-received-display-request-monotonic", sharedClock.ClockId, pilotLink.Room.OperatorClockId);
                 Directory.CreateDirectory(pilotOutput);
                 pilotClipRecorder = new YokedTrajectoryRecorder(Path.Combine(pilotOutput, metadata.ClipId + ".yoked.csv"), metadata);

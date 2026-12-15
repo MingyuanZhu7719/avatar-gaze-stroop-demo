@@ -22,7 +22,7 @@ namespace AvatarStroop.Unity
                 { "live_head_eye_cloud_sharing", "true" },
                 { "live_stimulus_cloud_sharing", PilotConfiguration.OperatorPromptPolicy },
                 { "scene_version", WorldSpaceExperimentView.PilotSceneVersion },
-                { "tracking_frame", WorldSpaceExperimentView.GeometryVersion },
+                { "tracking_frame", PilotConfiguration.TrackingFrame },
                 { "task_choice_poll_seconds", N(pilotTaskChoiceTime) }, { "eye_choice_poll_seconds", N(now) },
                 { "prompt_version", "pilot-software-choices-v2" }, { "scope", "software_choices_not_ethics_consent" }
             });

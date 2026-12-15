@@ -35,13 +35,16 @@ class ContingencyPilotBuildOptionsTests(unittest.TestCase):
         self.assertEqual(build.PILOT_PROTOCOL, manifest["protocol"])
         self.assertEqual(build.PILOT_PROTOCOL, intent["protocol"])
         self.assertEqual("Vive-Study - Contingency Pilot", manifest["product_name"])
-        self.assertEqual("3.6.1", manifest["product_version"])
+        self.assertEqual("3.6.2", manifest["product_version"])
         self.assertEqual("contingency-pilot-v1", manifest["protocol"])
         self.assertEqual(["InkColour", "WordMeaning", "SameDirection", "OppositeDirection", "VisualSearch"], manifest["available_tasks"])
         self.assertEqual(["Live", "Yoked", "SustainedGaze", "NoAvatar"], manifest["available_conditions"])
         for field in ("hardware_validated", "recording_default", "network_default", "protocol_frozen"):
             self.assertFalse(manifest[field])
         self.assertEqual("formal_live_only", manifest["woz_observer_task_visibility"])
+        self.assertEqual("rear_wall", manifest["operator_status"])
+        self.assertEqual("seminar-close-pair-v1", manifest["tracking_frame"])
+        self.assertEqual("seminar-room-3-wall-metaperson-5", manifest["pilot_scene"])
         self.assertEqual("formal_windows_only_no_tutorial_or_exam", manifest["eye_recording_policy"])
 
     def test_ambient_pilot_flags_never_change_old_build(self):
@@ -56,9 +59,10 @@ class ContingencyPilotBuildOptionsTests(unittest.TestCase):
 
     def test_pilot_guide_states_actual_tasks_recording_boundaries_and_pending_acceptance(self):
         guide = build.start_here_text(guide="SYNTHETIC PILOT GUIDE", pilot=True)
-        for text in ("3.6.1", "contingency-pilot-v1", "Operator PC", "Participant PC", "Study", "Source library",
+        for text in ("3.6.2", "contingency-pilot-v1", "Operator PC", "Participant PC", "Study", "Source library",
                      "Ink colour", "Word meaning", "Same direction", "Opposite direction", "Visual search",
                      "Live WoZ", "Yoked replay", "sustained gaze", "no avatar",
+                     "wall to the left", "Live clips from this station layout",
                      "formal windows", "independently acquired source clip", "contingency-pilot.enabled",
                      "starts no XR view, task, network connection or recording", "acceptance", "pending"):
             self.assertIn(text, guide)

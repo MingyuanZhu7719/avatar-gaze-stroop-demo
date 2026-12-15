@@ -12,9 +12,9 @@ namespace AvatarStroop.Tests
         const string Frame = "classroom-v1";
         const string Room = "AB23CD45";
 
-        static void WriteClip(string path, PilotTask task, bool validEyes = true, int step = 1)
+        static void WriteClip(string path, PilotTask task, bool validEyes = true, int step = 1, string frame = Frame)
         {
-            var metadata = new YokedClipMetadata("recording", "P002", "source", "R01", task.ToString(), Frame, 1);
+            var metadata = new YokedClipMetadata("recording", "P002", "source", "R01", task.ToString(), frame, 1);
             using (var writer = new StreamWriter(path))
             {
                 writer.WriteLine(YokedClipMetadata.SchemaVersion);
@@ -264,6 +264,21 @@ namespace AvatarStroop.Tests
                         ((IDictionary<PilotTask, YokedTrajectory>)prepared.Clips).Clear());
                 }
                 finally { File.Delete(ink); File.Delete(search); }
+            });
+
+            suite.Run("Closer pilot stations reject old world poses and accept new Live sources", () => {
+                var form = new PilotStudySetup { RoomCode = Room, BlockSeconds = "1", ParticipantId = "P001" };
+                string path = Path.GetTempFileName();
+                try
+                {
+                    form.ClipPaths[0] = path;
+                    WriteClip(path, PilotTask.InkColour, frame: "development-classroom-centered-reference-v4");
+                    Reject(form, "station layout", PilotConfiguration.TrackingFrame);
+                    WriteClip(path, PilotTask.InkColour, frame: PilotConfiguration.TrackingFrame);
+                    Check.True(form.TryPrepare(PilotConfiguration.TrackingFrame, out var study, out var issue), issue);
+                    Check.Equal("seminar-close-pair-v1", study.Clips[PilotTask.InkColour].Metadata.CoordinateFrameId);
+                }
+                finally { File.Delete(path); }
             });
 
             suite.Run("Study preparation enforces recipient, task, observer, frame, duration and tracking rules", () => {

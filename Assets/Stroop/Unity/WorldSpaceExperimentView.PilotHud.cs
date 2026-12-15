@@ -16,6 +16,35 @@ namespace AvatarStroop.Unity
         static readonly Color PilotHighlight=new Color(.11f,.29f,.64f);
         static readonly Rect PilotTitle=new Rect(.06f,.048f,.88f,.116f);
         static readonly Rect PilotAction=new Rect(.06f,.775f,.88f,.185f);
+        // Rear fabric panels face +Z at z = -3.3225. From the observer's
+        // station this screen sits to the left of the participant, with the
+        // actual task board on the other side. All dimensions are in metres.
+        static readonly Vector3 PilotWallCentre = new Vector3(-.405f,2.17f,-3.255f);
+        static readonly Rect PilotWallArea = new Rect(-1.325f,-.665f,2.65f,1.33f);
+        Transform pilotWallFrame;
+
+        void ConfigurePilotWall(bool observer)
+        {
+            if(observer && pilotWallFrame==null)
+            {
+                pilotWallFrame=Primitive("Observer wall display",PrimitiveType.Cube,warningRoot,
+                    new Vector3(0,0,.042f),new Vector3(PilotWallArea.width+.068f,PilotWallArea.height+.068f,.048f),
+                    new Color(.10f,.125f,.14f)).transform;
+                // Create the rule before configuring all of the screen materials.
+                if(pilotDivider==null)pilotDivider=PilotBar("PilotDivider",new Color(.28f,.48f,.63f));
+            }
+            if(pilotWallFrame==null)return;
+            pilotWallFrame.gameObject.SetActive(observer);
+            // These materials are created per view. Restore the participant's
+            // menu behaviour when the same classroom is reused for that role.
+            var depth=observer?UnityEngine.Rendering.CompareFunction.LessEqual:UnityEngine.Rendering.CompareFunction.Always;
+            foreach(var renderer in warningRoot.GetComponentsInChildren<MeshRenderer>(true))
+            {
+                var material=renderer.sharedMaterial;
+                if(material!=null && material.HasProperty("_DepthTest"))material.SetInt("_DepthTest",(int)depth);
+            }
+        }
+
         int pilotRecordingChoice=-1;
         PilotTrial pilotHintTrial;
         Transform pilotDivider,pilotSelection,pilotScale;
@@ -105,10 +134,7 @@ namespace AvatarStroop.Unity
             if(pilotObserver)
             {
                 RefreshStudioBoard(notice);
-                // Keep all four rows of backpacks above the status strip.
-                if(pilotPeer?.Phase==nameof(PilotPhase.Formal) && pilotPeer.SharePose)
-                    area.y-=area.height*.20f;
-                LayoutPilotObserver(area,notice);
+                LayoutPilotObserver(PilotWallArea,notice);
                 return;
             }
             if(notice){LayoutPilotNotice(area);return;}
@@ -291,8 +317,8 @@ namespace AvatarStroop.Unity
             var colour = state == PilotReadiness.Ready ? PilotAccent :
                 state == PilotReadiness.Unknown || state == PilotReadiness.Resting ||
                 state == PilotReadiness.Setup ? PilotHint : PilotAttention;
-            PilotLine(label, roleName, area, new Rect(.04f, y, .365f, .087f), .072f, PilotHint);
-            PilotLine(value, PilotReadinessRules.Caption(state), area, new Rect(.42f, y, .545f, .087f), .076f, colour);
+            PilotLine(label, roleName, area, new Rect(.05f, y, .36f, .164f), .141f, PilotHint);
+            PilotLine(value, PilotReadinessRules.Caption(state), area, new Rect(.43f, y, .525f, .164f), .145f, colour);
         }
 
         static string PilotDuration(double seconds)
@@ -303,15 +329,14 @@ namespace AvatarStroop.Unity
 
         void LayoutPilotObserver(Rect area, bool notice)
         {
-            // Keep the existing camera-relative strip below the participant's
-            // face. The two status values have fixed positions and text labels.
+            PositionBacking(footerBacking,area,new Rect(0,0,1,1),true);
+            PilotRule(area,.248f);
             if (notice || pilotPeer?.Phase == nameof(PilotPhase.Ended))
             {
-                PositionBacking(footerBacking, area, new Rect(.01f, .82f, .98f, .37f), true);
                 PilotLine(phaseText, notice ? pilotNoticeTitle : "Session ended", area,
-                    new Rect(.05f, .841f, .9f, .09f), .078f, PilotAccent);
+                    new Rect(.05f,.05f,.90f,.17f),.145f,PilotAccent);
                 PilotLine(messageText, notice ? pilotNoticeBody : "You may remove the headset.", area,
-                    new Rect(.05f, .95f, .9f, .21f), .073f, Color.white);
+                    new Rect(.05f,.32f,.90f,.62f),.133f,Color.white);
                 return;
             }
 
@@ -345,13 +370,11 @@ namespace AvatarStroop.Unity
                 title = "Block starts in " + pilotPeer.CountdownSeconds + " s";
                 if (pilotPeer.SharePose) hint = "Keep looking ahead.";
             }
-            PositionBacking(footerBacking, area, new Rect(0, .825f, 1f, .464f), true);
-            PilotLine(phaseText, title, area, new Rect(.04f, .842f, .92f, .092f), .08f,
+            PilotLine(phaseText,title,area,new Rect(.05f,.058f,.9f,.166f),running ? .125f : .145f,
                 delayed ? PilotAttention : Color.white);
-            PilotRule(area, .948f);
-            PilotReadinessRow(area, .968f, messageText, previewStatusText, "Participant", remote);
-            PilotReadinessRow(area, 1.064f, previewInputText, provisionalText, "Operator", pilotOperatorReadiness);
-            PilotLine(developmentBanner, hint, area, new Rect(.04f, 1.18f, .92f, .08f), .066f, PilotHint);
+            PilotReadinessRow(area,.305f,messageText,previewStatusText,"Participant",remote);
+            PilotReadinessRow(area,.515f,previewInputText,provisionalText,"Operator",pilotOperatorReadiness);
+            PilotLine(developmentBanner,hint,area,new Rect(.05f,.795f,.90f,.156f),.105f,PilotHint);
         }
 
         void HidePilotAnimationParts()

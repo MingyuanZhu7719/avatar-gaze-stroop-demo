@@ -82,7 +82,7 @@ namespace AvatarStroop.Unity
                 throw new InvalidOperationException(issue);
 
             PilotPreparedStudy study = null;
-            if (!asOperator && !pilotSetup.Draft.TryPrepare(WorldSpaceExperimentView.GeometryVersion, out study, out issue))
+            if (!asOperator && !pilotSetup.Draft.TryPrepare(PilotConfiguration.TrackingFrame, out study, out issue))
                 throw new ArgumentException(issue);
 
             var session = study == null ? null : new PilotSession(study.Configuration, sharedClock);

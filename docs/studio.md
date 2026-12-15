@@ -1,16 +1,20 @@
 # Vive-Study seminar room
 
-Both PCs run the same **3.6.1** contingency pilot. Choose Operator on the researcher's PC, create a fresh room and join it as Participant on the other PC. Earlier room versions use a different packet format. The [pilot guide](contingency-pilot.md) covers allocation and setup.
+Both PCs run the same **3.6.2** contingency pilot. Choose Operator on the researcher's PC, create a fresh room and join it as Participant on the other PC. The current Photon room version separates clients using different viewing distances. The [pilot guide](contingency-pilot.md) covers allocation and setup.
 
 ## Headset placement
 
 The window looks out on the snow-covered mountains at Lago d'Isola. The panorama uses the same 4096 × 2048 runtime texture budget as the previous view. Rebuilding it uses the 8K HDRI and a 180° by 90° section of the landscape.
 
-Pose the two headsets naturally before turning towards the board. The participant starts at (−0.50, 1.55, 0) m. The observer starts at (0.75, 1.55, 1.90) m, on the right of the board. Each side re-anchors the application rig at block preparation, before acknowledging readiness. The rig keeps the camera's natural rotation and the corresponding controller ray. Subsequent leaning and standing still change the measured pose. These virtual heights do not measure physical stature.
+Pose the two headsets naturally before turning towards the board. The participant starts at (−0.50, 1.55, 0) m. The observer starts at (0.4375, 1.55, 1.425) m, to the right of the board. Each side re-anchors the application rig at block preparation, before acknowledging readiness. The rig keeps the camera's natural rotation and the corresponding controller ray. Subsequent leaning and standing still change the measured pose. These virtual heights do not measure physical stature.
 
-The participant sees no mannequin on recording choices or in training. With a visible formal source the application places the head and torso first, then reveals them together with their floor contact. Check both headsets for avatar alignment and turn the observer towards the board. The status strip mirrors time left on the participant device. A stale link clears the timer. An interruption leads to a labelled rest screen.
+The participant sees no mannequin on recording choices or in training. With a visible formal source the application places the head and torso first, then reveals them together with their floor contact. Check both headsets for avatar alignment and turn the observer towards the board. The status display on the rear wall mirrors time left on the participant device. A stale link clears the timer. An interruption leads to a labelled rest screen.
+
+The stations are 1.706 m apart at rest, down from 2.274 m. The participant still faces a task centre 1.90 m ahead and sees the observer 33.34° to the right. The angle from the participant to the board as seen by the observer increases from 56.66° to 83.53°. Check that turn on the apparatus. The head, including both eyes and their AOI proxies, is scaled uniformly by 1.14 around the eye midpoint. The torso is 10% wider and deeper, with feet still anchored to the floor. For face-on viewing the nominal angular separation of eye centres increases from 1.45° to 2.20°. The rendered spacing of 65.6 mm is a model property and does not change headset IPD or measured gaze.
 
 ## What the observer sees
+
+Look to the left of the participant for the readiness rows, countdown, remaining time and notices. This 2.65 m × 1.33 m display is fixed to the rear panels. It leaves the field of view when you turn to the board. The participant never sees the status display. Looking at it changes the observer's measured gaze, so standardize when observers consult it during Live.
 
 The researcher stands beside the board, on the participant's right. Face the participant to watch the avatar. Turn towards the board to inspect the current prompt. The observer's copy rotates about the same task centre for legibility. The actual headset pose still drives the head seen by the participant. The application never turns the observer automatically towards a stimulus. Off-centre items have different apparent positions from the two viewpoints. Do not infer which backpack the researcher fixated from the participant-side board alone.
 
@@ -28,13 +32,13 @@ The participant remains the timing authority. A response opportunity still requi
 
 ## Interpretation and acceptance
 
-The session configuration records `presentation_version=seminar-room-2-snow-metaperson-5` and `operator_prompt_policy=formal_live_only`. The participant's consent screen describes the Live sharing. These software choices do not replace research consent. The room reference frame is unchanged. Eye and face proxies follow the new anatomy and carry a new geometry identifier. Treat gaze accuracy as unvalidated. The figure uses one standard identity, the same head and eye pivots in every visible condition, and no face upload. Shoulders are estimated from large head turns. Gaze follows the measured combined ray or the existing condition-specific fallback.
+The session configuration records `presentation_version=seminar-room-3-wall-metaperson-5` and `operator_prompt_policy=formal_live_only`. The participant's consent screen describes the Live sharing. These software choices do not replace research consent. The tracking frame for this layout is `seminar-close-pair-v1`. Eye and face proxies follow the new anatomy and carry a new geometry identifier. Treat gaze accuracy as unvalidated. The figure uses one standard identity, the same head and eye pivots in every visible condition, and no face upload. Shoulders are estimated from large head turns. Gaze follows the measured combined ray or the existing condition-specific fallback.
 
-Prefer new, independent Live clips recorded with the same observer, apparatus and display policy. Earlier source sessions may have used a different avatar or a researcher who could not see the task. Check the source session CSV even when a clip passes file and duration checks. See the [analysis guide](pilot-analysis.md).
+Record independent Live clips in Source library mode with the same stations, observer, apparatus and display policy. The player rejects earlier station layouts because replay uses the recorded world poses directly. Previous sessions remain readable in the analyzer. Check the source session CSV even when a clip passes file and duration checks. See the [analysis guide](pilot-analysis.md).
 
 Before using this build for data collection, run two Vive headsets on separate PCs.
 
-1. Establish eye calibration and check the fixation grid. Verify that all prompts and both lower status lines fit in each eye.
+1. Establish eye calibration and check the fixation grid. Face the participant, then shift and turn your head. Confirm the display stays on the wall and both status lines are legible in each eye.
 2. Confirm a blank operator board in training and the countdown. During formal Live compare each displayed word, arrow, cue and backpack array on both machines. Look at the participant, the middle of the board and back. Verify the apparent head turn and eye direction from the other headset.
 3. Check visibility and physical clearance at short and tall eye heights, with ordinary seated or standing head movement. Inspect both eyes for depth errors, occlusion and flicker. Measure frame timing on both PCs in the 24-item display.
 4. Check that the board clears between phases and when updates lapse. Confirm status-only operation in all three non-Live conditions. Review the session configuration, degraded periods and AOI hit locations before approving the version or its replay sources.

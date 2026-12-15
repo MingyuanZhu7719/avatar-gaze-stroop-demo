@@ -276,10 +276,11 @@ namespace AvatarStroop.Tests
                     }
                     var report=StudyAnalysisFiles.Run(new[]{path},temp,null,CancellationToken.None);
                     var settings=Table(report,"configuration").ToDictionary(x=>x["field"],x=>x["value"]);
-                    Check.Equal("seminar-room-2-snow-metaperson-5",settings["presentation_version"]);
+                    Check.Equal("seminar-room-3-wall-metaperson-5",settings["presentation_version"]);
+                    Check.Equal("seminar-close-pair-v1",settings["tracking_frame"]);
                     Check.Equal("formal_live_only",settings["operator_prompt_policy"]);
                     string html=File.ReadAllText(report);
-                    Check.True(html.Contains("seminar-room-2-snow-metaperson-5")&&html.Contains("Current stimulus during formal Live trials only"));
+                    Check.True(html.Contains("seminar-room-3-wall-metaperson-5")&&html.Contains("seminar-close-pair-v1")&&html.Contains("Current stimulus during formal Live trials only"));
                     var pair=Table(report,"contrasts").Single();Check.True(pair["flags"].Contains("live_degraded"));
                     Check.Equal("",pair["live_minus_yoked_rt_seconds"]);Check.Equal("0.25",pair["yoked_rt_median_seconds"]);
                     var audit=Table(report,"block_audit");Check.Equal(4,audit.Count);Check.Equal(2,audit.Count(x=>x["status"]=="not_reached"));

@@ -8,9 +8,8 @@ namespace AvatarStroop.Unity
 {
     public sealed partial class WorldSpaceExperimentView
     {
-        // GeometryVersion names the shared tracking coordinate system. It must
-        // remain stable for earlier trajectory files. The visible surfaces and
-        // their AOI proxies have a separate, recorded version.
+        // Presentation and tracking frame are recorded independently. A
+        // changed station layout requires new Live trajectories for Yoked.
         public const string PilotSceneVersion = AvatarStroop.Core.PilotConfiguration.PresentationVersion;
         readonly List<Mesh> studioMeshes = new List<Mesh>();
         Transform studioRoot, studioBoard;

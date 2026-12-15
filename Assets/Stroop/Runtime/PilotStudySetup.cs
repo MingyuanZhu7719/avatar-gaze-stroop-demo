@@ -164,6 +164,8 @@ namespace AvatarStroop.Runtime
             try
             {
                 clip = YokedTrajectoryFile.Load(path);
+                if (geometryVersion == PilotConfiguration.TrackingFrame && clip.Metadata.CoordinateFrameId != geometryVersion)
+                    return "The clip uses a different coordinate frame. Choose a Live clip recorded with the current station layout.";
                 clip.Metadata.ValidateRecipient(config.ParticipantId, task.ToString(), geometryVersion, config.BlockSeconds);
                 if (!String.Equals(clip.Metadata.ObserverId, observer, StringComparison.Ordinal))
                     return "Choose a recording made by the assigned observer.";
